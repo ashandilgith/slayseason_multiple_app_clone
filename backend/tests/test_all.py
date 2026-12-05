@@ -1,0 +1,112 @@
+"""Runs on the invented store only. Every read tool must answer; key numbers must tie out across apps."""
+import os
+import tempfile
+
+os.environ["SLAY_DB"] = os.path.join(tempfile.mkdtemp(), "t.db")
+for k in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY"):
+    os.environ.pop(k, None)
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from slay import db, registry  # noqa: E402
+from slay.api import app  # noqa: E402
+
+client = TestClient(app)
+client.__enter__()
+
+
+def call(name, **args):
+    r = client.post(f"/api/tools/{name}", json=args)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_every_read_tool_answers_with_a_headline():
+    for name, t in registry.TOOLS.items():
+        if not t["writes"]:
+            assert call(name)["headline"], name
+
+
+def test_pnl_ladder_adds_up_and_months_sum_to_total():
+    p = call("finaloop.pnl", by="month")
+    t = p["total"]
+    assert abs(t["gross_sales"] + t["discounts"] + t["refunds"] + t["shipping_income"] - t["net_revenue"]) < 0.05
+    assert abs(t["net_revenue"] + t["cogs"] - t["gross_profit"]) < 0.05
+    assert abs(t["contribution_after_fulfilment"] + t["ad_spend"] - t["contribution_margin"]) < 0.05
+    assert abs(sum(c["net_revenue"] for c in p["columns"].values()) - t["net_revenue"]) < 1
+    ch = call("finaloop.pnl", by="channel")["columns"]
+    assert abs(ch["shopify"]["net_revenue"] + ch["amazon"]["net_revenue"] - t["net_revenue"]) < 1
+
+
+def test_fifo_stock_is_never_negative_and_cogs_match_lines():
+    assert db.one("SELECT MIN(remaining) m FROM fifo_layers")["m"] >= 0
+    r = db.one("""SELECT SUM(l.cogs) lines, (SELECT SUM(cogs) FROM orders WHERE refund=0) orders
+                  FROM order_lines l JOIN orders o ON o.id=l.order_id WHERE o.refund=0""")
+    assert abs(r["lines"] - r["orders"]) < 5
+
+
+def test_creative_spend_equals_marketing_spend_equals_pnl_ad_spend():
+    w = {"start": "2026-11-01", "end": "2026-11-30"}
+    motion = sum(r["spend"] for r in call("motion.top_performing", group_by="platform", min_spend=0, **w)["rows"])
+    mk = next(k["value"] for k in call("marketer.overview", **w)["kpis"] if k["key"] == "ad_spend")
+    pnl = -call("finaloop.pnl", by="total", **w)["total"]["ad_spend"]
+    assert abs(motion - mk) < 1 and abs(mk - pnl) < 1
+
+
+def test_platforms_overclaim_against_store_orders():
+    rows = {r["source"]: r for r in call("marketer.attribution")["rows"]}
+    for p in ("meta", "google", "tiktok"):
+        assert rows[p]["claimed_purchases"] > rows[p]["store_orders"]
+
+
+def test_reconciliation_finds_the_missing_and_the_short_payout():
+    st = {r["status"] for r in call("finaloop.reconciliation", start="2026-09-05")["issues"]}
+    assert st == {"missing", "short"}
+
+
+def test_research_to_production_flow_and_owner_gate():
+    found = call("foreplay.discovery", hook="screen_time_guilt", active_only=True)["rows"]
+    sw = call("foreplay.swipe_save", comp_ad_id=found[0]["id"], tags="hook", rating=5)
+    brief = call("foreplay.brief_create", swipe_ids=str(sw["id"]), family="space")
+    batch = call("cuttable.generate", family="space", count=4, brief_id=brief["id"])
+    assert batch["ads"] and all(not a["brand_issues"] for a in batch["ads"])
+    ad = batch["ads"][0]
+    bad = call("cuttable.edit", ad_id=ad["id"], component="headline", value="The best ever paint kit")
+    assert bad["ad"]["brand_issues"]
+    assert not call("cuttable.review", ad_id=ad["id"], decision="approve")["ok"]
+    assert call("cuttable.review", ad_id=batch["ads"][1]["id"], decision="approve")["ok"]
+    assert len(call("cuttable.prepare_publish")["package"]) == 1
+    assert call("marketer.actions", status="pending")["rows"][0]["kind"] == "publish_ads"
+
+
+def test_agent_cannot_call_owner_tools_and_offline_mode_is_labelled():
+    assert all(not t["owner_only"] for t in registry.manifest(agent=True))
+    try:
+        registry.call("marketer.action_decide", {"action_id": 1}, agent=True)
+        assert False
+    except PermissionError:
+        pass
+    r = client.post("/api/agent", json={"question": "Which products make the most margin?"}).json()
+    assert r["mode"] == "offline" and "No AI model" in r["answer"]
+    assert any(s["tool"] == "finaloop.sku_margins" for s in r["trace"])
+
+
+def test_pixel_collects_with_key_only_and_share_link_can_be_revoked():
+    key = call("signal.install")["site_key"]
+    before = db.one("SELECT COUNT(*) n FROM signal_events")["n"]
+    ev = {"type": "click", "page": "/products/dino-paint-kit", "x": 0.7, "y": 0.19, "element": "add_to_cart", "session": "t1"}
+    assert client.post("/api/signal/collect", json=dict(ev, key="wrong")).status_code == 403
+    assert client.post("/api/signal/collect", json=dict(ev, key=key)).status_code == 204
+    assert client.post("/api/signal/collect", json=dict(ev, key=key, type="keystroke")).status_code == 403
+    assert db.one("SELECT COUNT(*) n FROM signal_events")["n"] == before + 1
+    assert key in client.get("/signal.js").text
+    tok = call("signal.share_create", label="Agency")["token"]
+    assert client.get(f"/api/share/pixel/{tok}").status_code == 200
+    call("signal.share_revoke", token=tok)
+    assert client.get(f"/api/share/pixel/{tok}").status_code == 404
+
+
+def test_heatmap_grid_counts_match_clicks():
+    h = call("signal.heatmap", page="/pages/bundle")
+    assert sum(g["n"] for g in h["grid"]) == sum(e["clicks"] for e in h["elements"]) > 0
+    assert h["scroll"][0]["reached_pct"] >= h["scroll"][-1]["reached_pct"]
