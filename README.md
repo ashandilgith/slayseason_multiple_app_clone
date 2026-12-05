@@ -27,7 +27,7 @@ Sign-in, billing, team seats and onboarding screens are left out on purpose in t
   for Anthropic and OpenAI-style tool calling is written but **has not been run against a live model**; setting a
   key switches to it.
 - Production composes copy, storyboards, sizes and UTMs. It does **not** render finished images or video.
-- Checked: 14 backend tests, a production frontend build, and every screen and tab opened in a headless browser with
+- Checked: 15 backend tests, a production frontend build, and every screen and tab opened in a headless browser with
   no console errors; the pixel recorded a real page view and click from the demo page.
 
 See `docs/FEATURE_AUDIT.md` for the feature-by-feature comparison and `docs/ARCHITECTURE.md` for how it fits together.
@@ -52,6 +52,24 @@ Set in the server's environment, never in the repo:
 export ANTHROPIC_API_KEY=...   SLAY_LLM_MODEL=<model id>          # or
 export OPENAI_API_KEY=...      SLAY_LLM_MODEL=<model id>  [OPENAI_BASE_URL=...]
 ```
+
+## Put it on a test address (Render)
+
+`render.yaml` and `Dockerfile` describe one free web service. In Render: New > Blueprint > pick this repo > Apply.
+Render generates two values under Environment:
+
+- `SLAY_ACCESS_PASSWORD`: the browser asks for it (any user name). It is a shared demo password, not owner sign-in.
+- `SLAY_MCP_TOKEN`: the secret part of the connector address below.
+
+The free plan sleeps when idle and keeps no disk, so the invented store is rebuilt on every start. The image has
+not been built or run yet (no Docker in the build environment); the same commands were run by hand.
+
+## Let Claude be the model (connector instead of a key)
+
+The server speaks MCP at `https://<your-host>/mcp/<SLAY_MCP_TOKEN>`. Add that address as a custom connector in
+Claude and ask your questions there: Claude calls the same tools (owner-only ones excluded) and does the reasoning,
+so no model key is stored in SlaySeason. The Agent screen inside the app still uses the simulated model. The
+endpoint is tested with direct protocol calls; it has not been tried from Claude yet.
 
 ## Layout
 

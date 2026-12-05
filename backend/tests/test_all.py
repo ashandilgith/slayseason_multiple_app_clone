@@ -154,3 +154,23 @@ def test_heatmap_grid_counts_match_clicks():
 def test_simulated_model_explains_a_margin_change_from_the_monthly_pnl():
     r = ask("Why did contribution margin fall this month?")
     assert "finaloop.pnl" in tools_of(r) and "Biggest movers:" in r["answer"] and "pts)" in r["answer"]
+
+
+def test_password_gate_and_connector():
+    os.environ["SLAY_ACCESS_PASSWORD"], os.environ["SLAY_MCP_TOKEN"] = "pw-test", "tok-test"
+    try:
+        assert client.get("/api/meta").status_code == 401
+        assert client.post("/api/tools/finaloop.pnl", json={}).status_code == 401
+        assert client.get("/api/meta", auth=("anyone", "pw-test")).status_code == 200
+        assert client.get("/api/meta", auth=("anyone", "wrong")).status_code == 401
+        assert client.get("/signal.js").status_code == 200 and client.get("/api/signal/collect-health").status_code == 200
+        assert client.post("/mcp/wrong", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).status_code == 404
+        rpc = lambda m, p=None: client.post("/mcp/tok-test", json={"jsonrpc": "2.0", "id": 1, "method": m, "params": p or {}}).json()["result"]
+        assert rpc("initialize", {"protocolVersion": "2025-06-18"})["serverInfo"]["name"] == "slayseason"
+        names = [t["name"] for t in rpc("tools/list")["tools"]]
+        assert "finaloop__pnl" in names and "marketer__action_decide" not in names
+        out = rpc("tools/call", {"name": "finaloop__sku_margins", "arguments": {"group_by": "variant"}})
+        assert not out["isError"] and "Best variant" in out["content"][0]["text"]
+        assert rpc("tools/call", {"name": "marketer__action_decide", "arguments": {"action_id": 1}})["isError"]
+    finally:
+        del os.environ["SLAY_ACCESS_PASSWORD"], os.environ["SLAY_MCP_TOKEN"]

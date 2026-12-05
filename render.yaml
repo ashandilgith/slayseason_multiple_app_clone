@@ -1,0 +1,14 @@
+# Render Blueprint: one free web service running the invented demo store.
+# The free plan sleeps when idle and has no disk, so the demo data is rebuilt on every start.
+services:
+  - type: web
+    name: slayseason-multiapp
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/signal/collect-health
+    autoDeploy: true
+    envVars:
+      - key: SLAY_ACCESS_PASSWORD   # browser asks for it; any user name. Read the value in Render > Environment
+        generateValue: true
+      - key: SLAY_MCP_TOKEN         # secret part of the connector address /mcp/<token>
+        generateValue: true

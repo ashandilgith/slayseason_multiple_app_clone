@@ -3,8 +3,10 @@
 There is no sign-in in this stage (left out on purpose). Do not load real store data or expose this server until
 owner authentication is added in front of /api/tools and /api/agent.
 """
+import base64
 import json
 import os
+import secrets
 
 from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
@@ -19,6 +21,26 @@ PIXEL = os.path.join(ROOT, "pixel")
 app = FastAPI(title="SlaySeason multi-app clone")
 CORS = {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "content-type",
         "Access-Control-Allow-Methods": "POST, OPTIONS"}
+
+
+OPEN = ("/api/signal/collect", "/signal.js", "/pixel/", "/share/", "/api/share/", "/assets/", "/mcp/")
+
+
+@app.middleware("http")
+async def gate(request: Request, call_next):
+    """Test-site gate: when SLAY_ACCESS_PASSWORD is set, everything except the pixel, share links and the connector
+    needs that password (browser prompt, any user name). It is a shared password for a demo, not owner sign-in."""
+    pw = os.environ.get("SLAY_ACCESS_PASSWORD")
+    path = request.url.path
+    if pw and request.method != "OPTIONS" and not any(path == o or path.startswith(o) for o in OPEN):
+        try:
+            kind, _, raw = request.headers.get("authorization", "").partition(" ")
+            given = base64.b64decode(raw).decode().partition(":")[2] if kind.lower() == "basic" else ""
+        except Exception:
+            given = ""
+        if not secrets.compare_digest(given.encode(), pw.encode()):
+            return Response(status_code=401, headers={"WWW-Authenticate": 'Basic realm="SlaySeason test site"'})
+    return await call_next(request)
 
 
 @app.on_event("startup")
@@ -64,6 +86,11 @@ def runs():
 
 
 # ---- pixel ---------------------------------------------------------------------------------------------------------
+@app.get("/api/signal/collect-health")
+def health():
+    return {"ok": True}
+
+
 @app.options("/api/signal/collect")
 def collect_preflight():
     return Response(status_code=204, headers=CORS)
@@ -103,6 +130,38 @@ def shopify_pixel(request: Request, origin: str | None = None):
 @app.get("/demo-store")
 def demo_store():
     return FileResponse(os.path.join(PIXEL, "demo_store.html"))
+
+
+# ---- connector (MCP): lets an AI assistant such as Claude call the same tools, so no model key is needed here ------
+@app.post("/mcp/{token}")
+async def mcp(token: str, request: Request):
+    want = os.environ.get("SLAY_MCP_TOKEN")
+    if not want or not secrets.compare_digest(token.encode(), want.encode()):
+        raise HTTPException(404)
+    msg = await request.json()
+    mid, method, params = msg.get("id"), msg.get("method"), msg.get("params") or {}
+    if mid is None:  # a notification: nothing to answer
+        return Response(status_code=202)
+    ok = lambda result: JSONResponse({"jsonrpc": "2.0", "id": mid, "result": result})
+    if method == "initialize":
+        return ok({"protocolVersion": params.get("protocolVersion", "2025-06-18"), "capabilities": {"tools": {}},
+                   "serverInfo": {"name": "slayseason", "version": "0.1.0"},
+                   "instructions": "Tools for one Shopify store: creatives, finance, research, production, marketing, "
+                                   "pixel. Every number must come from a tool result. Platform-reported ROAS over-claims; "
+                                   "prefer store_roas and contribution. Nothing here changes an ad platform."})
+    if method == "ping":
+        return ok({})
+    if method == "tools/list":
+        return ok({"tools": [{"name": t["name"].replace(".", "__"), "description": t["description"],
+                              "inputSchema": {"type": "object", "properties": t["parameters"]},
+                              "annotations": {"readOnlyHint": not t["writes"]}} for t in registry.manifest(agent=True)]})
+    if method == "tools/call":
+        try:
+            res = registry.call(str(params.get("name", "")).replace("__", "."), params.get("arguments") or {}, agent=True)
+            return ok({"content": [{"type": "text", "text": json.dumps(res, default=str)[:60000]}], "isError": False})
+        except Exception as ex:
+            return ok({"content": [{"type": "text", "text": f"{type(ex).__name__}: {ex}"}], "isError": True})
+    return JSONResponse({"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": "Method not found"}})
 
 
 # ---- view-only share links ---------------------------------------------------------------------------------------
