@@ -1,5 +1,9 @@
 # SlaySeason: multi-app clone
 
+**Two versions live in this repo.** `main` (this one) is the cloned app, organised by the five reference apps.
+The branch [`slayseason-ui`](../../tree/slayseason-ui) puts the same backend behind a SlaySeason-style interface
+built around a business overview and a ranked insight feed.
+
 One product for a Shopify founder that covers the jobs of five reference apps, plus the store pixel and heat maps,
 on one shared set of data and one agent.
 
