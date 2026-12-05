@@ -58,8 +58,9 @@ def overview(start=None, end=None):
 
 @tool("marketer.attribution", "Attribution check: purchases each platform claims against orders the store saw "
       "with that platform's UTM tag, the size of the over-claim, email's claimed revenue against tracked email "
-      "orders, and how much revenue arrives with no source at all.", dates=True)
-def attribution(start=None, end=None):
+      "orders, and how much revenue arrives with no source at all. platform puts one channel first.",
+      {"platform": {"type": "string"}}, dates=True)
+def attribution(platform=None, start=None, end=None):
     s, e = window(start, end)
     spend = metrics.ad_spend(s, e)
     tr = {r["source"]: r for r in db.q("""SELECT source, COUNT(*) n, SUM(gross-discount-refund+shipping_charged) rev
@@ -80,12 +81,17 @@ def attribution(start=None, end=None):
     claimed = sum(r["claimed_revenue"] for r in rows)
     direct = tr.get("direct", {"rev": 0})["rev"] or 0
     worst = max(rows[:3], key=lambda r: r["over_claim_pct"] or 0)
+    focus = next((r for r in rows if r["source"] == platform), None)
+    if focus:
+        rows = [focus] + [r for r in rows if r is not focus]
+    lead = (f"{focus['source'].title()} claims {focus['claimed_purchases']} purchases; the store saw {focus['store_orders']} with its tag "
+            f"({focus['over_claim_pct']}% over-claim; platform ROAS {focus['platform_roas']}, store ROAS {focus['store_roas']}). ") if focus else ""
     return {"window": [s, e], "rows": rows, "shopify_revenue": round(total, 2), "sum_of_claims": round(claimed, 2),
             "claims_vs_actual_pct": pct(claimed, total), "untagged_direct_revenue": round(direct, 2),
             "untagged_share_pct": pct(direct, total),
             "note": "Store orders are last-click by UTM tag, so they undercount; platform claims include view-through "
                     "and overlap, so they overcount. The truth sits between; use both columns, never one.",
-            "headline": f"Platforms and email together claim {pct(claimed, total)}% of Shopify revenue. "
+            "headline": lead + f"Platforms and email together claim {pct(claimed, total)}% of Shopify revenue. "
                         f"{worst['source']} over-claims most ({worst['over_claim_pct']}% more purchases than the store "
                         f"saw); {pct(direct, total)}% of revenue arrives untagged"}
 
@@ -311,3 +317,179 @@ def where_to_invest(start=None, end=None):
             "note": "Levels overlap (an ad sits inside a campaign inside a channel); do not add the figures across levels.",
             "headline": (f"Invest more in {top['level']} '{top['name']}' ({top['why']}). " if top else "Nothing clearly earns more budget. ")
                         + (f"Pull back from {bot['level']} '{bot['name']}' ({bot['why']})." if bot else "")}
+
+
+@tool("marketer.movers", "What is improving and what is deteriorating: compares the chosen period with the equal-length "
+      "period before it for the store, each channel, campaign, product, creative pattern (format, hook, offer) and ad, "
+      "and lists the biggest gains and losses in contribution after product costs and ad spend, with store ROAS and "
+      "spend beside each. Optional platform filter.", {"platform": {"type": "string"}}, dates=True)
+def movers(platform=None, start=None, end=None):
+    from . import finaloop
+    s, e = window(start, end)
+    ps, pe = prev_window(s, e)
+    cur, prev = metrics.ads_perf(s, e, platform), metrics.ads_perf(ps, pe, platform)
+    rows = []
+
+    def add(level, name, c, p, min_spend=300):
+        if not c or not p or max(c["spend"], p["spend"]) < min_spend:
+            return
+        rows.append({"level": level, "name": name, "contribution_before": p["contribution"], "contribution_now": c["contribution"],
+                     "change": round(c["contribution"] - p["contribution"], 2), "store_roas_before": p["store_roas"],
+                     "store_roas_now": c["store_roas"], "spend_before": p["spend"], "spend_now": c["spend"],
+                     "spend_change_pct": pct(c["spend"] - p["spend"], p["spend"])})
+    camps = {c["id"]: c["name"] for c in db.q("SELECT id, name FROM campaigns")}
+    for level, key, label in (("channel", "platform", str), ("campaign", "campaign_id", lambda k: camps[k]), ("creative format", "format", str),
+                              ("creative hook", "hook", str), ("creative offer", "offer", str)):
+        c, p = {g["group"]: g for g in metrics.group(cur, key)}, {g["group"]: g for g in metrics.group(prev, key)}
+        for k in c:
+            add(level, label(k), c[k], p.get(k))
+    pa = {a["id"]: a for a in prev}
+    for a in cur:
+        add("ad", a["name"], a, pa.get(a["id"]), 250)
+    if not platform:
+        pc = {r["key"]: r for r in finaloop.sku_margins("sku", s, e)["rows"]}
+        pp = {r["key"]: r for r in finaloop.sku_margins("sku", ps, pe)["rows"]}
+        for k, c in pc.items():
+            if k in pp:
+                rows.append({"level": "product", "name": k, "contribution_before": pp[k]["contribution"], "contribution_now": c["contribution"],
+                             "change": round(c["contribution"] - pp[k]["contribution"], 2), "margin_before_pct": pp[k]["contribution_margin_pct"],
+                             "margin_now_pct": c["contribution_margin_pct"], "units_before": pp[k]["units"], "units_now": c["units"],
+                             "spend_before": pp[k]["ad_spend"], "spend_now": c["ad_spend"]})
+    for r in rows:
+        if r.get("store_roas_now") is not None and r.get("store_roas_before") is not None:
+            r["why"] = (f"contribution {money(r['contribution_before'])} to {money(r['contribution_now'])}; store ROAS {r['store_roas_before']} to "
+                        f"{r['store_roas_now']}; spend {money(r['spend_before'])} to {money(r['spend_now'])}")
+        else:
+            r["why"] = (f"contribution {money(r['contribution_before'])} to {money(r['contribution_now'])}; margin {r.get('margin_before_pct')}% to "
+                        f"{r.get('margin_now_pct')}%; units {r.get('units_before')} to {r.get('units_now')}")
+    up = sorted((r for r in rows if r["change"] > 0), key=lambda r: -r["change"])
+    down = sorted((r for r in rows if r["change"] < 0), key=lambda r: r["change"])
+    sc, sp_ = _blend(s, e), _blend(ps, pe)
+    store = {k: {"before": sp_[k], "now": sc[k], "change_pct": pct(sc[k] - sp_[k], abs(sp_[k])) if sp_[k] else None} for k in sc}
+    t, b = (up or [None])[0], (down or [None])[0]
+    return {"window": [s, e], "previous_window": [ps, pe], "store": store if not platform else None, "rows": up, "improving": up[:15],
+            "deteriorating": down[:15],
+            "note": "Both periods are the same length. The later period includes the holiday build-up, so rising sales alone are not "
+                    "an improvement; contribution and store ROAS are the test. Levels overlap, so do not add across them.",
+            "headline": f"{s} to {e} against {ps} to {pe}{' on ' + platform if platform else ''}: "
+                        + (f"most improved is {t['level']} '{t['name']}' ({t['why']}). " if t else "nothing improved. ")
+                        + (f"Most deteriorated is {b['level']} '{b['name']}' ({b['why']})." if b else "Nothing deteriorated.")}
+
+
+@tool("marketer.customers", "New against returning customers: orders, net revenue, average order value and margin before "
+      "ads for each, the split per source (meta, google, tiktok, email, organic, direct, amazon), and the same for the "
+      "previous period. Optional platform puts one source first.", {"platform": {"type": "string"}}, dates=True)
+def customers(platform=None, start=None, end=None):
+    s, e = window(start, end)
+    ps, pe = prev_window(s, e)
+
+    def split(a, b):
+        rows = db.q("""SELECT new_customer, COUNT(*) orders, ROUND(SUM(gross-discount-refund+shipping_charged),2) revenue,
+                       ROUND(SUM(gross-discount-refund+shipping_charged-cogs-shipping_cost-fees),2) margin_before_ads
+                       FROM orders WHERE date BETWEEN ? AND ? GROUP BY new_customer""", (a, b))
+        out = {("new" if r["new_customer"] else "returning"): r for r in rows}
+        tot = sum(r["orders"] for r in rows) or 1
+        for r in out.values():
+            r.pop("new_customer")
+            r["aov"], r["share_of_orders_pct"] = div(r["revenue"], r["orders"]), pct(r["orders"], tot)
+        return out
+    cur, prev = split(s, e), split(ps, pe)
+    by = db.q("""SELECT source, SUM(new_customer) new_orders, COUNT(*)-SUM(new_customer) returning_orders,
+                 ROUND(SUM(CASE WHEN new_customer=1 THEN gross-discount-refund+shipping_charged ELSE 0 END),2) new_revenue,
+                 ROUND(SUM(CASE WHEN new_customer=0 THEN gross-discount-refund+shipping_charged ELSE 0 END),2) returning_revenue
+                 FROM orders WHERE date BETWEEN ? AND ? GROUP BY source ORDER BY COUNT(*) DESC""", (s, e))
+    spend = metrics.ad_spend(s, e)
+    for r in by:
+        r["new_share_pct"] = pct(r["new_orders"], r["new_orders"] + r["returning_orders"])
+        r["spend"] = round(spend.get(r["source"], {}).get("spend", 0), 2)
+        r["cost_per_new_customer"] = div(r["spend"], r["new_orders"]) if r["spend"] else None
+    if platform:
+        by.sort(key=lambda r: r["source"] != platform)
+    n, r_ = cur.get("new", {}), cur.get("returning", {})
+    pn = prev.get("new", {})
+    lead = next((x for x in by if x["source"] == platform), None)
+    return {"window": [s, e], "previous_window": [ps, pe], "now": cur, "previous": prev, "rows": by,
+            "note": "'New' is the store's first-order flag on each order. Paid sources only count orders that kept their UTM tag.",
+            "headline": (f"{platform.title()}: {lead['new_orders']} new and {lead['returning_orders']} returning customer orders "
+                         f"({lead['new_share_pct']}% new), {money(lead['cost_per_new_customer'])} ad spend per new customer. " if lead else "")
+                        + f"Overall {n.get('orders', 0)} new-customer orders ({n.get('share_of_orders_pct')}% of orders, AOV {money(n.get('aov'))}) and "
+                          f"{r_.get('orders', 0)} returning (AOV {money(r_.get('aov'))}); new-customer orders were {pn.get('orders', 0)} in the previous period"}
+
+
+@tool("marketer.tracking_check", "Is tracking broken? For one platform (or each), compares per day the purchases the "
+      "platform claims with the orders the store received carrying that platform's tag, looks for a sudden change in "
+      "that ratio or a run of days with clicks but no tagged orders, and shows the untagged share of revenue over time. "
+      "Says plainly when the data cannot tell.", {"platform": {"type": "string"}}, dates=True)
+def tracking_check(platform=None, start=None, end=None):
+    s, e = window(start, end)
+    from datetime import date as _d
+    if (_d.fromisoformat(e) - _d.fromisoformat(s)).days < 27:  # a break needs a "before" to compare with
+        s = (_d.fromisoformat(e) - timedelta(days=27)).isoformat()
+    out = []
+    for p in ([platform] if platform else ["meta", "google", "tiktok"]):
+        claimed = {r["date"]: r for r in db.q(
+            """SELECT d.date, SUM(d.purchases) claimed, SUM(d.clicks) clicks FROM ad_daily d JOIN ads a ON a.id=d.ad_id
+               WHERE a.platform=? AND d.date BETWEEN ? AND ? GROUP BY d.date ORDER BY d.date""", (p, s, e))}
+        tagged = {r["date"]: r["n"] for r in db.q("SELECT date, COUNT(*) n FROM orders WHERE source=? AND date BETWEEN ? AND ? GROUP BY date", (p, s, e))}
+        days = [{"date": d, "claimed": c["claimed"], "clicks": c["clicks"], "store_tagged_orders": tagged.get(d, 0),
+                 "tagged_per_claimed": div(tagged.get(d, 0), c["claimed"])} for d, c in claimed.items()]
+        if len(days) < 14:
+            out.append({"platform": p, "verdict": "not enough days", "unknown": f"Fewer than 14 days of {p} data in the window, so a tracking break cannot be judged.", "days": days})
+            continue
+        last, before = days[-7:], days[:-7]
+        ratio = lambda ds: div(sum(d["store_tagged_orders"] for d in ds), sum(d["claimed"] for d in ds))
+        r_last, r_before = ratio(last), ratio(before)
+        zero_run = max((sum(1 for _ in g) for k, g in __import__("itertools").groupby(days, key=lambda d: d["store_tagged_orders"] == 0 and d["clicks"] > 50) if k), default=0)
+        shift = pct(r_last - r_before, r_before) if r_last is not None and r_before else None
+        if zero_run >= 2:
+            verdict = f"likely break: {zero_run} days in a row with clicks but no tagged orders"
+        elif shift is not None and abs(shift) >= 25:
+            verdict = f"possible break: tagged orders per claimed purchase moved {shift:+}% in the last 7 days"
+        else:
+            verdict = "no break detected"
+        out.append({"platform": p, "verdict": verdict, "tagged_per_claimed_last_7d": r_last, "tagged_per_claimed_before": r_before,
+                    "shift_pct": shift, "days_with_clicks_but_no_tagged_orders": zero_run, "days": days})
+    weeks = db.q("""SELECT strftime('%Y-%W', date) week, MIN(date) from_date,
+                    ROUND(100.0*SUM(CASE WHEN source='direct' THEN gross-discount-refund ELSE 0 END)/SUM(gross-discount-refund),1) untagged_pct
+                    FROM orders WHERE channel='shopify' AND date BETWEEN ? AND ? GROUP BY 1 ORDER BY 1""", (s, e))
+    first = out[0]
+    return {"window": [s, e], "rows": [{k: v for k, v in o.items() if k != "days"} for o in out], "daily": first.get("days"),
+            "untagged_revenue_by_week": weeks,
+            "unknown": first.get("unknown") or "This compares platform claims with tagged store orders. It cannot see inside the platform's own pixel, "
+                       "so a break that affects both sides equally would not show here.",
+            "advice": "Do not change budgets on the strength of this check. If a break shows, fix the tag or pixel first, then judge performance.",
+            "headline": "; ".join(f"{o['platform']}: {o['verdict']}" + (f" (tagged orders per claimed purchase {o['tagged_per_claimed_before']} before, "
+                        f"{o['tagged_per_claimed_last_7d']} in the last 7 days)" if o.get("tagged_per_claimed_before") is not None else "") for o in out)}
+
+
+@tool("marketer.incrementality", "Are the orders a campaign reports incremental, meaning would they have happened anyway? "
+      "Gives what the data can show for a campaign or platform (claimed purchases, tagged store orders, how many of those "
+      "came from returning customers) and states that incrementality itself cannot be known without a holdout test. "
+      "campaign matches on part of the name, e.g. retargeting.", {"campaign": {"type": "string"}, "platform": {"type": "string"}}, dates=True)
+def incrementality(campaign="retargeting", platform=None, start=None, end=None):
+    s, e = window(start, end)
+    camps = [c for c in db.q("SELECT * FROM campaigns") if campaign.lower() in c["name"].lower() and (not platform or c["platform"] == platform)]
+    if not camps and platform:
+        camps = [c for c in db.q("SELECT * FROM campaigns WHERE platform=?", (platform,))]
+    rows = []
+    for c in camps:
+        ads = [a for a in metrics.ads_perf(s, e) if a["campaign_id"] == c["id"]]
+        if not ads:
+            continue
+        g = metrics.group([dict(a, all=1) for a in ads], "all")[0]
+        names = [a["name"] for a in ads]
+        q = ",".join("?" * len(names))
+        o = db.one(f"SELECT COUNT(*) n, COALESCE(SUM(new_customer),0) new FROM orders WHERE date BETWEEN ? AND ? AND utm_content IN ({q})", (s, e, *names))
+        rows.append({"campaign": c["name"], "platform": c["platform"], "spend": g["spend"], "claimed_purchases": g["purchases"],
+                     "store_tagged_orders": o["n"], "from_returning_customers": o["n"] - o["new"],
+                     "returning_share_pct": pct(o["n"] - o["new"], o["n"]), "platform_roas": g["roas"], "store_roas": g["store_roas"]})
+    unknown = ("Unknown: this data cannot show whether these orders were incremental. Reported and tagged orders say who clicked before "
+               "buying, not who would have bought anyway. Only a holdout (pause the campaign for part of the audience or a set of regions "
+               "and compare orders) answers it.")
+    if not rows:
+        return {"window": [s, e], "rows": [], "unknown": unknown, "headline": unknown + f" No campaign matched '{campaign}'."}
+    r = rows[0]
+    return {"window": [s, e], "rows": rows, "unknown": unknown,
+            "advice": "Treat the reported return as an upper limit. Do not scale or cut on it alone; run the holdout first.",
+            "headline": unknown + f" What the data does show for '{r['campaign']}': the platform claims {r['claimed_purchases']} purchases, the store saw "
+                        f"{r['store_tagged_orders']} tagged orders, and {r['returning_share_pct']}% of those came from returning customers."}

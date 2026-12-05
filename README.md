@@ -47,7 +47,7 @@ Sign-in, billing, team seats and onboarding screens are left out on purpose in t
   for Anthropic and OpenAI-style tool calling is written but **has not been run against a live model**; setting a
   key switches to it.
 - Production composes copy, storyboards, sizes and UTMs. It does **not** render finished images or video.
-- Checked: 18 backend tests, a production frontend build, and every screen and tab opened in a headless browser with
+- Checked: 21 backend tests, a production frontend build, and every screen and tab opened in a headless browser with
   no console errors; the pixel recorded a real page view and click from the demo page.
 
 See `docs/FEATURE_AUDIT.md` for the feature-by-feature comparison and `docs/ARCHITECTURE.md` for how it fits together.

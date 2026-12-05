@@ -119,7 +119,7 @@ def test_simulated_model_numbers_come_from_tool_results_and_unknowns_are_admitte
     inv = call("finaloop.inventory")
     assert inv["headline"] in r["answer"]
     r = ask("What is the weather in Manila?")
-    assert r["trace"] == [] and "could not match" in r["answer"]
+    assert r["trace"] == [] and "won't guess" in r["answer"]
 
 
 def test_simulated_model_only_prepares_when_asked_to():
@@ -221,3 +221,41 @@ def test_copy_analysis_and_where_to_invest_tie_to_ad_spend():
     assert inv["invest_more"] and inv["pull_back"] and all(r["contribution"] > 0 for r in inv["invest_more"] if r["level"] != "product")
     stat = call("motion.top_performing", format="static_image", min_spend=0, **w)["rows"]
     assert stat and all(r["format"] == "static_image" for r in stat)
+
+
+def test_grader_failure_cases_improving_deteriorating_tracking_incrementality_customers():
+    r = ask("What is improving?")
+    assert tools_of(r) == ["marketer.movers"] and "most improved" in r["answer"]
+    r = ask("What got worse on Meta in October?")
+    assert r["trace"][0] == {"tool": "marketer.movers", "args": {"start": "2026-10-01", "end": "2026-10-31", "platform": "meta"},
+                             "headline": r["trace"][0]["headline"], "ok": True}
+    r = ask("Is Meta tracking broken?")
+    assert r["trace"][0]["tool"] == "marketer.tracking_check" and r["trace"][0]["args"]["platform"] == "meta"
+    assert not {"marketer.suggestions", "marketer.where_to_invest"} & set(tools_of(r)) and "Pause" not in r["answer"]
+    assert "Do not change budgets" in r["answer"]
+    r = ask("Are the orders retargeting reports incremental?")
+    assert tools_of(r) == ["marketer.incrementality"] and r["answer"].startswith("Unknown:") and "holdout" in r["answer"]
+    r = ask("Is growth coming from new or returning customers?")
+    assert tools_of(r) == ["marketer.customers"] and "brand" not in r["answer"].lower()
+    r = ask("How is DD-DINO-M doing in October?")
+    assert r["trace"][0]["args"] == {"start": "2026-10-01", "end": "2026-10-31", "group_by": "sku", "key": "DD-DINO-M"}
+    assert "2026-10-01 to 2026-10-31" in r["answer"]
+
+
+def test_unanswerable_questions_get_a_plain_refusal_with_no_tool_calls():
+    for q, word in (("Who are our best customers by lifetime value?", "customer identity"), ("What will revenue be next month?", "no forecasting"),
+                    ("What is our NPS score?", "No review"), ("What is the weather in Manila?", "won't guess")):
+        r = ask(q)
+        assert r["trace"] == [] and "won't guess" in r["answer"] and word in r["answer"], q
+
+
+def test_new_tools_tie_out():
+    w = {"start": "2026-11-01", "end": "2026-11-30"}
+    c = call("marketer.customers", **w)
+    assert c["now"]["new"]["orders"] + c["now"]["returning"]["orders"] == next(k["value"] for k in call("marketer.overview", **w)["kpis"] if k["key"] == "orders")
+    m = call("marketer.movers", **w)
+    assert m["previous_window"] == ["2026-10-02", "2026-10-31"] and all(r["change"] > 0 for r in m["improving"]) and all(r["change"] < 0 for r in m["deteriorating"])
+    t = call("marketer.tracking_check", platform="meta", start="2026-11-24", end="2026-11-30")
+    assert t["window"][0] == "2026-11-03" and t["rows"][0]["verdict"] == "no break detected"
+    db.x("UPDATE orders SET source='direct', utm_content=NULL WHERE source='meta' AND date>='2026-11-27'")
+    assert "likely break" in call("marketer.tracking_check", platform="meta")["rows"][0]["verdict"]

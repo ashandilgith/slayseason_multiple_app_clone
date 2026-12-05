@@ -120,11 +120,12 @@ def inventory():
 
 @tool("finaloop.sku_margins", "Product profitability: per SKU (or per product family or size) units, net revenue, "
       "FIFO COGS, fulfilment, fees, attributed ad spend and contribution margin. Shows which products and sizes "
-      "really make money.", {"group_by": {"type": "string", "description": "sku, family or variant"}}, dates=True)
-def sku_margins(group_by="sku", start=None, end=None):
+      "really make money. key keeps one SKU, family or size.",
+      {"group_by": {"type": "string", "description": "sku, family or variant"}, "key": {"type": "string"}}, dates=True)
+def sku_margins(group_by="sku", start=None, end=None, key=None):
     s, e = window(start, end)
-    key = {"sku": "l.sku", "family": "p.family", "variant": "p.variant"}.get(group_by, "l.sku")
-    rows = db.q(f"""SELECT {key} k, MAX(p.title) title, MAX(p.variant) variant, SUM(l.qty) units,
+    col = {"sku": "l.sku", "family": "p.family", "variant": "p.variant"}.get(group_by, "l.sku")
+    rows = db.q(f"""SELECT {col} k, MAX(p.title) title, MAX(p.variant) variant, SUM(l.qty) units,
         SUM(CASE WHEN o.refund>0 THEN 0 ELSE l.revenue END) revenue,
         SUM(l.cogs*(CASE WHEN o.refund>0 THEN 0.35 ELSE 1 END)) cogs,
         SUM((o.shipping_cost+o.fees)*l.revenue/NULLIF(o.gross-o.discount,0)) variable,
@@ -134,7 +135,7 @@ def sku_margins(group_by="sku", start=None, end=None):
     # ad spend follows the ad's own store-tracked sales mix, so a SKU only carries spend from ads that sold it
     spend = {}
     perf = {a["name"]: a for a in metrics.ads_perf(s, e)}
-    mix = db.q(f"""SELECT o.utm_content ad, {key} k, SUM(l.revenue) rev FROM order_lines l
+    mix = db.q(f"""SELECT o.utm_content ad, {col} k, SUM(l.revenue) rev FROM order_lines l
         JOIN orders o ON o.id=l.order_id JOIN products p ON p.sku=l.sku
         WHERE o.date BETWEEN ? AND ? AND o.utm_content IS NOT NULL GROUP BY 1,2""", (s, e))
     tot = {}
@@ -156,6 +157,17 @@ def sku_margins(group_by="sku", start=None, end=None):
                     "ad_spend": round(ads, 2), "contribution": round(cm, 2), "contribution_margin_pct": pct(cm, r["revenue"]),
                     "contribution_per_unit": div(cm, r["units"]), "refund_rate_pct": pct(r["refunded_units"], r["units"])})
     out.sort(key=lambda r: -r["contribution"])
+    if key:
+        one = [r for r in out if str(r["key"]).lower() == str(key).lower()]
+        if not one:
+            return {"window": [s, e], "group_by": group_by, "rows": [], "unknown": f"No {group_by} called '{key}' sold between {s} and {e}.",
+                    "headline": f"No {group_by} called '{key}' sold between {s} and {e}."}
+        r = one[0]
+        rank = out.index(r) + 1
+        return {"window": [s, e], "group_by": group_by, "rows": one, "rank": rank, "of": len(out),
+                "headline": f"{r['key']} ({s} to {e}): {r['units']} units, net revenue {money(r['net_revenue'])}, contribution "
+                            f"{money(r['contribution'])} ({r['contribution_margin_pct']}%) after {money(r['ad_spend'])} ad spend; refund rate "
+                            f"{r['refund_rate_pct']}%. Ranked {rank} of {len(out)} by contribution."}
     best, worst = out[0], out[-1]
     return {"window": [s, e], "group_by": group_by, "rows": out, "unallocated_ad_spend": round(unallocated, 2),
             "headline": f"Best {group_by}: {best['key']} ({money(best['contribution'])} contribution, "

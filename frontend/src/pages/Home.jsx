@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Btn, Card, Headline, Kpis, Loader, Table, Tag, f, useTool } from "../ui.jsx";
 
-const ASK = ["Which product is working?", "Which sizes drive the highest margins?", "What static images work?", "What copy is working?", "Which discounts work?", "Where should I invest more?", "Where am I wasting money?", "Is Google reporting accurate?"];
+const ASK = ["Which product is working?", "What is improving and what is deteriorating?", "What static images work?", "What copy is working?", "Where should I invest more?", "Is Meta tracking broken?", "Is growth coming from new or returning customers?", "Are retargeting orders incremental?"];
 
 export function Agent({ compact }) {
   const [q, setQ] = useState("");
