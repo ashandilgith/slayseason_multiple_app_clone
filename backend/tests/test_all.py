@@ -163,6 +163,13 @@ def test_password_gate_and_connector():
         assert client.post("/api/tools/finaloop.pnl", json={}).status_code == 401
         assert client.get("/api/meta", auth=("anyone", "pw-test")).status_code == 200
         assert client.get("/api/meta", auth=("anyone", "wrong")).status_code == 401
+        page = client.get("/")
+        assert page.status_code == 401 and "<form" in page.text and "www-authenticate" not in page.headers
+        assert "not right" in client.post("/gate", data={"password": "nope"}).text
+        ok = client.post("/gate", data={"password": "pw-test"}, follow_redirects=False)
+        assert ok.status_code == 303 and "slay_gate" in ok.cookies
+        assert client.get("/api/meta").status_code == 200  # the cookie now opens the site
+        client.cookies.clear()
         assert client.get("/signal.js").status_code == 200 and client.get("/api/signal/collect-health").status_code == 200
         assert client.post("/mcp/wrong", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).status_code == 404
         rpc = lambda m, p=None: client.post("/mcp/tok-test", json={"jsonrpc": "2.0", "id": 1, "method": m, "params": p or {}}).json()["result"]

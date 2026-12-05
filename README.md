@@ -16,6 +16,10 @@ New on this branch: `backend/slay/apps/insights.py` (4 tools: `insights.business
 `insights.daily`, `insights.sources`), `frontend/src/pages/Insights.jsx`, `frontend/src/slay.css`, a new
 `frontend/src/main.jsx`. To deploy this version on Render, pick this branch when creating the Blueprint.
 
+**Two versions live in this repo.** `main` (this one) is the cloned app, organised by the five reference apps.
+The branch [`slayseason-ui`](../../tree/slayseason-ui) puts the same backend behind a SlaySeason-style interface
+built around a business overview and a ranked insight feed.
+
 One product for a Shopify founder that covers the jobs of five reference apps, plus the store pixel and heat maps,
 on one shared set of data and one agent.
 
