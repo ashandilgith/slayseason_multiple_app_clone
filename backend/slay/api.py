@@ -4,9 +4,11 @@ There is no sign-in in this stage (left out on purpose). Do not load real store 
 owner authentication is added in front of /api/tools and /api/agent.
 """
 import base64
+import hashlib
 import json
 import os
 import secrets
+import urllib.parse
 
 from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
@@ -26,20 +28,46 @@ CORS = {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "con
 OPEN = ("/api/signal/collect", "/signal.js", "/pixel/", "/share/", "/api/share/", "/assets/", "/mcp/")
 
 
+LOGIN = """<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SlaySeason test site</title><style>body{font:16px system-ui,sans-serif;background:#f6f4ef;color:#17181c;display:grid;place-items:center;min-height:100vh;margin:0}
+form{background:#fff;border:1px solid #e4e0d6;border-radius:14px;padding:28px;width:min(360px,90vw);display:grid;gap:12px}h1{font-size:20px;margin:0}
+input,button{font:inherit;padding:10px 12px;border-radius:8px;border:1px solid #cfcabd}button{background:#3b5bdb;border-color:#3b5bdb;color:#fff;font-weight:600;cursor:pointer}
+p{margin:0;color:#6c6f7a;font-size:14px}.e{color:#d6336c}</style></head><body><form method="post" action="/gate"><h1>SlaySeason test site</h1>
+<p>Invented demo data. Enter the test-site password (SLAY_ACCESS_PASSWORD in Render &gt; Environment).</p>__ERR__
+<label for="p">Password</label><input id="p" name="password" type="password" autofocus required><button>Open</button></form></body></html>"""
+
+
+def _cookie(pw):
+    return hashlib.sha256(("slay-gate:" + pw).encode()).hexdigest()
+
+
 @app.middleware("http")
 async def gate(request: Request, call_next):
     """Test-site gate: when SLAY_ACCESS_PASSWORD is set, everything except the pixel, share links and the connector
-    needs that password (browser prompt, any user name). It is a shared password for a demo, not owner sign-in."""
+    needs that password, entered once on a small page (kept in a cookie). A shared demo password, not owner sign-in."""
     pw = os.environ.get("SLAY_ACCESS_PASSWORD")
     path = request.url.path
-    if pw and request.method != "OPTIONS" and not any(path == o or path.startswith(o) for o in OPEN):
+    if not pw or request.method == "OPTIONS" or any(path == o or path.startswith(o) for o in OPEN):
+        return await call_next(request)
+    page = lambda err="": Response(LOGIN.replace("__ERR__", err), status_code=401, media_type="text/html")
+    if path == "/gate" and request.method == "POST":
+        given = urllib.parse.parse_qs((await request.body()).decode(errors="ignore")).get("password", [""])[0]
+        if not secrets.compare_digest(given.encode(), pw.encode()):
+            return page('<p class="e">That password is not right.</p>')
+        r = Response(status_code=303, headers={"Location": "/"})
+        r.set_cookie("slay_gate", _cookie(pw), httponly=True, secure=request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https",
+                     samesite="lax", max_age=60 * 60 * 24 * 14)
+        return r
+    ok = secrets.compare_digest(request.cookies.get("slay_gate", "").encode(), _cookie(pw).encode())
+    if not ok:
         try:
             kind, _, raw = request.headers.get("authorization", "").partition(" ")
             given = base64.b64decode(raw).decode().partition(":")[2] if kind.lower() == "basic" else ""
         except Exception:
             given = ""
-        if not secrets.compare_digest(given.encode(), pw.encode()):
-            return Response(status_code=401, headers={"WWW-Authenticate": 'Basic realm="SlaySeason test site"'})
+        ok = secrets.compare_digest(given.encode(), pw.encode())
+    if not ok:
+        return JSONResponse({"detail": "Password needed"}, status_code=401) if path.startswith("/api/") else page()
     return await call_next(request)
 
 
