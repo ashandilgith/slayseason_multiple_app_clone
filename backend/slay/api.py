@@ -45,13 +45,13 @@ def _cookie(pw):
 async def gate(request: Request, call_next):
     """Test-site gate: when SLAY_ACCESS_PASSWORD is set, everything except the pixel, share links and the connector
     needs that password, entered once on a small page (kept in a cookie). A shared demo password, not owner sign-in."""
-    pw = os.environ.get("SLAY_ACCESS_PASSWORD")
+    pw = (os.environ.get("SLAY_ACCESS_PASSWORD") or "").strip()
     path = request.url.path
     if not pw or request.method == "OPTIONS" or any(path == o or path.startswith(o) for o in OPEN):
         return await call_next(request)
     page = lambda err="": Response(LOGIN.replace("__ERR__", err), status_code=401, media_type="text/html")
     if path == "/gate" and request.method == "POST":
-        given = urllib.parse.parse_qs((await request.body()).decode(errors="ignore")).get("password", [""])[0]
+        given = urllib.parse.parse_qs((await request.body()).decode(errors="ignore")).get("password", [""])[0].strip()
         if not secrets.compare_digest(given.encode(), pw.encode()):
             return page('<p class="e">That password is not right.</p>')
         r = Response(status_code=303, headers={"Location": "/"})

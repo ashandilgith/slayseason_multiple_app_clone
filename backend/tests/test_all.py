@@ -166,7 +166,7 @@ def test_password_gate_and_connector():
         page = client.get("/")
         assert page.status_code == 401 and "<form" in page.text and "www-authenticate" not in page.headers
         assert "not right" in client.post("/gate", data={"password": "nope"}).text
-        ok = client.post("/gate", data={"password": "pw-test"}, follow_redirects=False)
+        ok = client.post("/gate", data={"password": "  pw-test \n"}, follow_redirects=False)  # stray spaces from copying
         assert ok.status_code == 303 and "slay_gate" in ok.cookies
         assert client.get("/api/meta").status_code == 200  # the cookie now opens the site
         client.cookies.clear()
