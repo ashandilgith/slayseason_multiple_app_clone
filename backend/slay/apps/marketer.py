@@ -39,7 +39,9 @@ def overview(start=None, end=None):
                   ROUND(SUM(gross-discount-refund+shipping_charged-cogs-shipping_cost-fees),2) margin
            FROM orders WHERE date BETWEEN ? AND ? GROUP BY source""", (s, e))}
     channels = []
-    for src in ("meta", "google", "tiktok", "email", "organic", "direct", "amazon"):
+    for src in dict.fromkeys(["meta", "google", "tiktok", "email", "organic", "direct", "amazon", *tracked, *spend]):
+        if src not in tracked and src not in spend:
+            continue
         t, sp = tracked.get(src, {"orders": 0, "revenue": 0, "margin": 0}), spend.get(src, {})
         channels.append({"channel": src, "spend": round(sp.get("spend", 0), 2), "platform_purchases": sp.get("purchases"),
                          "platform_roas": div(sp.get("revenue", 0), sp.get("spend", 0)), "store_orders": t["orders"],
@@ -63,6 +65,21 @@ def overview(start=None, end=None):
 def attribution(platform=None, start=None, end=None):
     s, e = window(start, end)
     spend = metrics.ad_spend(s, e)
+    if db.kv_get("attribution") == "platform":
+        shop = metrics.orders_sum(s, e, "channel='shopify'")
+        rows = [{"source": p, "spend": round(v["spend"], 2), "claimed_purchases": round(v["purchases"], 1), "store_orders": None, "over_claim_pct": None,
+                 "claimed_revenue": round(v["revenue"], 2), "store_revenue": None, "platform_roas": div(v["revenue"], v["spend"]), "store_roas": None}
+                for p, v in spend.items()]
+        if platform:
+            rows.sort(key=lambda r: r["source"] != platform)
+        claimed, orders = sum(r["claimed_revenue"] for r in rows), sum(r["claimed_purchases"] for r in rows)
+        unknown = ("Unknown per platform: orders in this workspace carry no ad tags, so no platform's claim can be checked against the orders it "
+                   "says it drove. Only the total can be compared.")
+        return {"window": [s, e], "rows": rows, "shopify_revenue": shop["net_revenue"], "sum_of_claims": round(claimed, 2),
+                "claims_vs_actual_pct": pct(claimed, shop["net_revenue"]), "unknown": unknown,
+                "advice": "Add UTM tags to ad links and install the pixel so orders can be tied to ads; until then judge spend on MER.",
+                "headline": unknown + f" Together the platforms claim {round(orders):,} purchases and {money(claimed)} of revenue, which is "
+                            f"{pct(claimed, shop['net_revenue'])}% of Shopify's {money(shop['net_revenue'])} ({shop['orders']:,} orders)."}
     tr = {r["source"]: r for r in db.q("""SELECT source, COUNT(*) n, SUM(gross-discount-refund+shipping_charged) rev
                                           FROM orders WHERE date BETWEEN ? AND ? AND channel='shopify' GROUP BY source""", (s, e))}
     rows = []
@@ -425,6 +442,22 @@ def tracking_check(platform=None, start=None, end=None):
     from datetime import date as _d
     if (_d.fromisoformat(e) - _d.fromisoformat(s)).days < 27:  # a break needs a "before" to compare with
         s = (_d.fromisoformat(e) - timedelta(days=27)).isoformat()
+    if db.kv_get("attribution") == "platform":
+        unknown = ("Unknown: orders in this workspace carry no ad tags, so a tracking break cannot be seen from the store side. All that can be "
+                   "compared is the platform's claimed purchases with total orders.")
+        rows = []
+        for p in ([platform] if platform else sorted(metrics.ad_spend(s, e))):
+            days = db.q("""SELECT d.date, SUM(d.purchases) claimed, SUM(d.clicks) clicks FROM ad_daily d JOIN ads a ON a.id=d.ad_id
+                           WHERE a.platform=? AND d.date BETWEEN ? AND ? GROUP BY d.date ORDER BY d.date""", (p, s, e))
+            if len(days) < 14:
+                continue
+            rate = lambda ds: div(sum(x["claimed"] for x in ds), sum(x["clicks"] for x in ds), 4)
+            a_, b_ = rate(days[-7:]), rate(days[:-7])
+            rows.append({"platform": p, "verdict": "cannot be judged from the store side", "claimed_purchases_per_click_last_7d": a_,
+                         "claimed_purchases_per_click_before": b_, "shift_pct": pct(a_ - b_, b_) if a_ is not None and b_ else None})
+        return {"window": [s, e], "rows": rows, "unknown": unknown,
+                "advice": "Do not change budgets on the strength of this check. Tag ad links and install the pixel to make tracking checkable.",
+                "headline": unknown + ("".join(f" {r['platform']}: claimed purchases per click moved {r['shift_pct']:+}% in the last 7 days." for r in rows if r["shift_pct"] is not None))}
     out = []
     for p in ([platform] if platform else ["meta", "google", "tiktok"]):
         claimed = {r["date"]: r for r in db.q(

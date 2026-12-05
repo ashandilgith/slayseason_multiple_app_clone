@@ -68,3 +68,58 @@ export default function Home({ go }) {
     </>
   );
 }
+
+
+export function Workspace() {
+  const [ws, setWs] = useState(null);
+  const [busy, setBusy] = useState("");
+  const [err, setErr] = useState("");
+  const [report, setReport] = useState(null);
+  const load = () => fetch("/api/workspace").then((r) => r.json()).then((d) => { setWs(d); setReport(d.workspace.report || null); });
+  useEffect(() => { load(); }, []);
+  const upload = async (file) => {
+    if (!file) return;
+    if (!window.confirm(`Replace the whole workspace with "${file.name}"? Everything in the current workspace is cleared.`)) return;
+    setBusy("Importing…"); setErr("");
+    const r = await fetch("/api/workspace/import", { method: "POST", headers: { "content-type": "application/zip" }, body: file });
+    const d = await r.json();
+    setBusy("");
+    if (!r.ok) { setErr(d.detail || "Import failed"); load(); return; }
+    setReport(d); load();
+  };
+  const reset = async () => {
+    if (!window.confirm("Clear this workspace and go back to the invented Doodle Den demo store?")) return;
+    setBusy("Resetting…"); setErr("");
+    await fetch("/api/workspace/reset", { method: "POST" });
+    setBusy(""); location.reload();
+  };
+  if (!ws) return <div className="note">Loading…</div>;
+  const c = report?.shopify_check;
+  return (
+    <>
+      <Card title="Workspace" right={<Tag tone={ws.workspace.source === "import" ? "good" : "warn"}>{ws.workspace.source === "import" ? "imported packet" : "demo store"}</Tag>}>
+        <p className="copy"><b>{ws.store.name}</b> · data to {ws.today}{ws.attribution === "platform" ? " · orders carry no ad tags, so per-ad figures are platform-reported" : ""}</p>
+        <div className="filters">
+          <label className="select"><span>Import a store packet (.zip)</span><input type="file" accept=".zip" disabled={!!busy} onChange={(e) => upload(e.target.files[0])} /></label>
+          <a href="/api/workspace/sample-packet.zip"><button type="button">Download a sample packet</button></a>
+          <Btn onClick={reset}>Reset to demo store</Btn>
+          {report && <button onClick={() => location.reload()}>Reload screens</button>}
+        </div>
+        {busy && <div className="note">{busy}</div>}
+        {err && <div className="note bad">{err}</div>}
+        <p className="muted">A packet holds exports/ (Shopify orders and products, Meta ads, Google campaign report) and optional owner/ files. Importing replaces the whole workspace; nothing is merged. On this free host the workspace returns to the demo store when the server restarts.</p>
+      </Card>
+      {report && (
+        <Card title={`Import report: ${report.store}, ${report.period[0]} to ${report.period[1]}`}>
+          <Table cols={[{ k: "k", label: "Loaded", f: "label" }, { k: "v", label: "Count", f: "num" }]} rows={Object.entries(report.counts).map(([k, v]) => ({ k, v }))} />
+          {c && (c.days_checked ? (
+            <p className="copy"><Tag tone={c.status === "matched" ? "good" : "bad"}>{c.status}</Tag> Against Shopify's own daily report: {c.days_matching} of {c.days_checked} days match on orders, gross sales and discounts. Gross sales {f.money(c.gross_sales.imported)} imported, {f.money(c.gross_sales.shopify_report)} reported. Refunds {f.money(c.refunds.imported)} imported, {f.money(c.refunds.shopify_report)} reported.</p>
+          ) : <p className="copy">{c.status}</p>)}
+          {c?.days_off?.length > 0 && <Table cols={[{ k: "day", f: "label" }, { k: "shopify_orders", f: "num" }, { k: "imported_orders", f: "num" }, { k: "shopify_gross", f: "money" }, { k: "imported_gross", f: "money" }]} rows={c.days_off} />}
+          <p className="copy"><b>Files used:</b> {report.files_used.join(", ")}{report.files_ignored.length ? ` · ignored: ${report.files_ignored.join(", ")}` : ""}</p>
+          {report.warnings.map((w, i) => <p className="copy" key={i}><Tag tone="warn">limit</Tag> {w}</p>)}
+        </Card>
+      )}
+    </>
+  );
+}

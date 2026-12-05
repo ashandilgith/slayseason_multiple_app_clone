@@ -2,7 +2,7 @@ import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
 import { Ctx } from "./ui.jsx";
-import Home, { Agent } from "./pages/Home.jsx";
+import Home, { Agent, Workspace } from "./pages/Home.jsx";
 import Motion from "./pages/Motion.jsx";
 import Finaloop from "./pages/Finaloop.jsx";
 import Foreplay from "./pages/Foreplay.jsx";
@@ -20,6 +20,7 @@ const NAV = [
   ["finance", "Finance", "P&L, margins, stock, cash", Finaloop],
   ["signal", "Pixel and heat maps", "What visitors do on the store", Signal],
   ["agent", "Agent", "One agent over every tool", Agent],
+  ["workspace", "Workspace", "Import a store packet or reset to the demo", Workspace],
 ];
 
 function App() {
@@ -44,7 +45,7 @@ function App() {
           <div className="logo">SlaySeason</div>
           {NAV.map(([k, label]) => <a key={k} href={`#/${k}`} className={k === cur[0] ? "on" : ""}>{label}</a>)}
           <div className="navfoot">
-            {meta && <><b>{meta.store.name}</b><span>Invented demo store</span><span>Data to {meta.today}</span><span>Agent: {meta.agent_mode === "simulated" ? "simulated model" : meta.agent_mode}</span></>}
+            {meta && <><b>{meta.store.name}</b><span>{meta.workspace === "import" ? "Imported packet" : "Invented demo store"}</span><span>Data to {meta.today}</span><span>Agent: {meta.agent_mode === "simulated" ? "simulated model" : meta.agent_mode}</span></>}
           </div>
         </nav>
         <main>

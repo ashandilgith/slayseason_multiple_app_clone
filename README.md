@@ -31,7 +31,7 @@ Sign-in, billing, team seats and onboarding screens are left out on purpose in t
   for Anthropic and OpenAI-style tool calling is written but **has not been run against a live model**; setting a
   key switches to it.
 - Production composes copy, storyboards, sizes and UTMs. It does **not** render finished images or video.
-- Checked: 20 backend tests, a production frontend build, and every screen and tab opened in a headless browser with
+- Checked: 21 backend tests, a production frontend build, and every screen and tab opened in a headless browser with
   no console errors; the pixel recorded a real page view and click from the demo page.
 
 See `docs/FEATURE_AUDIT.md` for the feature-by-feature comparison and `docs/ARCHITECTURE.md` for how it fits together.
@@ -58,6 +58,12 @@ Set in the server's environment, never in the repo:
 export ANTHROPIC_API_KEY=...   SLAY_LLM_MODEL=<model id>          # or
 export OPENAI_API_KEY=...      SLAY_LLM_MODEL=<model id>  [OPENAI_BASE_URL=...]
 ```
+
+## Load your own store packet
+
+Open **Workspace** in the app and choose a packet .zip, or run `python -m slay.importer <packet>` from `backend/`.
+It replaces the whole workspace; "Reset to demo store" brings Doodle Den back. Format, derivations and limits are in
+`docs/IMPORT.md`.
 
 ## Put it on a test address (Render)
 

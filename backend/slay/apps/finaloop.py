@@ -219,6 +219,9 @@ def cash_flow(start=None, end=None):
       "that reached the bank two days later. Flags missing and short payouts.", dates=True)
 def reconciliation(start=None, end=None):
     s, e = window(start, end, 60)
+    if not db.one("SELECT COUNT(*) n FROM bank_txn")["n"]:
+        msg = "No bank feed in this workspace, so payouts cannot be reconciled."
+        return {"window": [s, e], "rows": [], "issues": [], "matched_pct": None, "unknown": msg, "headline": msg}
     exp = db.q("""SELECT date, ROUND(SUM(gross-discount+shipping_charged-refund-fees),2) expected FROM orders
                   WHERE channel='shopify' AND date BETWEEN ? AND ? GROUP BY date ORDER BY date""", (s, e))
     got = {r["source_ref"]: r for r in db.q("SELECT * FROM bank_txn WHERE source_ref LIKE 'shopify:%'")}

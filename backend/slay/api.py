@@ -14,7 +14,7 @@ from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import agent, db, registry
+from . import agent, db, importer, registry
 from .apps import cuttable, finaloop, foreplay, marketer, motion, signal  # noqa: F401  (registers the tools)
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -79,6 +79,7 @@ def _startup():
 @app.get("/api/meta")
 def meta():
     return {"store": db.kv_get("store"), "today": db.kv_get("today"), "agent_mode": agent.mode(),
+            "workspace": (db.kv_get("workspace") or {"source": "demo"}).get("source"), "attribution": db.kv_get("attribution", "tagged"),
             "tools": len(registry.TOOLS), "apps": sorted({t["app"] for t in registry.TOOLS.values()})}
 
 
@@ -111,6 +112,38 @@ def runs():
     for r in rows:
         r["trace"] = json.loads(r["trace"])
     return rows
+
+
+# ---- workspace: import a store packet, or go back to the demo store. Owner only (behind the gate); never an agent tool ----
+@app.get("/api/workspace")
+def workspace():
+    return {"workspace": db.kv_get("workspace", {"source": "demo", "name": "Doodle Den"}), "store": db.kv_get("store"), "today": db.kv_get("today"),
+            "attribution": db.kv_get("attribution", "tagged")}
+
+
+@app.post("/api/workspace/import")
+async def workspace_import(request: Request, name: str | None = None):
+    raw = await request.body()
+    if not raw:
+        raise HTTPException(422, "Send the packet .zip as the request body")
+    if len(raw) > importer.MAX_BYTES:
+        raise HTTPException(413, "Packet is larger than 40 MB")
+    try:
+        return importer.import_packet(raw, name)
+    except importer.PacketError as ex:
+        importer.reset_demo()  # never leave a half-loaded workspace
+        raise HTTPException(422, f"{ex} The demo store was restored.")
+
+
+@app.post("/api/workspace/reset")
+def workspace_reset():
+    return importer.reset_demo()
+
+
+@app.get("/api/workspace/sample-packet.zip")
+def sample_packet():
+    return Response(importer.export_demo_packet(), media_type="application/zip",
+                    headers={"Content-Disposition": 'attachment; filename="sample-packet.zip"'})
 
 
 # ---- pixel ---------------------------------------------------------------------------------------------------------

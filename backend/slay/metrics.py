@@ -39,9 +39,17 @@ def ads_perf(s, e, platform=None):
         """SELECT utm_content, COUNT(*) n, SUM(gross-discount+shipping_charged-refund) rev,
                   SUM(cogs+shipping_cost+fees) costs
            FROM orders WHERE date BETWEEN ? AND ? AND utm_content IS NOT NULL GROUP BY utm_content""", (s, e))}
+    platform_basis = db.kv_get("attribution") == "platform"
+    if platform_basis:  # imported orders carry no ad tags: fall back to the platform's own count and the store's average cost ratio
+        t = db.one("""SELECT SUM(gross-discount-refund+shipping_charged) rev, SUM(cogs+shipping_cost+fees) costs
+                      FROM orders WHERE date BETWEEN ? AND ?""", (s, e))
+        ratio = (t["costs"] or 0) / t["rev"] if t["rev"] else 0
     for r in rows:
         st = store.get(r["name"], {})
-        r["store_orders"], r["store_revenue"], r["store_costs"] = st.get("n", 0), st.get("rev", 0) or 0, st.get("costs", 0) or 0
+        if platform_basis:
+            r["store_orders"], r["store_revenue"], r["store_costs"] = r["purchases"], r["revenue"], r["revenue"] * ratio
+        else:
+            r["store_orders"], r["store_revenue"], r["store_costs"] = st.get("n", 0), st.get("rev", 0) or 0, st.get("costs", 0) or 0
         finish(r)
     return rows
 
