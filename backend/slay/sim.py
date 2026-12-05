@@ -306,6 +306,9 @@ def compose(question, e, done):
     ok = [(n, a, r) for n, a, r in done if "error" not in r]
     if not ok:
         return "The tools I chose returned errors, so I have no figures to give. The steps are listed below."
+    params = {t["name"]: t["parameters"] for t in manifest(agent=True)}
+    ok.sort(key=lambda x: -len(x[1]))  # lead with the call that used the most of what the question named (stable)
+    wide = lambda n: " (all platforms)" if e["platform"] and "platform" not in params.get(n, {}) else ""
     first = ok[0]
     scope = [f"last {e['days']} days" if e.get("days") else None, e["platform"], e["family"], e["brand"], e["page"]]
     scope = ", ".join(s for s in scope if s)
@@ -322,7 +325,7 @@ def compose(question, e, done):
     for name, args, res in ok:
         rows = _rows(res, e)
         if name != first[0]:
-            out.append(f"- {res.get('headline')}  [{name}]")
+            out.append(f"- {res.get('headline')}{wide(name)}  [{name}]")
         elif not rows:
             continue
         else:
@@ -335,7 +338,7 @@ def compose(question, e, done):
             step = f"{s['title']}. {s['why']}." + (" It is in the approvals queue." if res.get("queued") else " It is prepared, not applied; it needs your approval.")
         elif name == "motion.what_to_make_next" and res.get("make_more") and not step:
             m = res["make_more"][0]
-            step = f"Brief more ads with {m['dimension']} '{m['value']}' (store ROAS {m['store_roas']}, {m['vs_account_pct']:+}% vs account)."
+            step = f"Brief more ads with {m['dimension']} '{m['value']}' (store ROAS {m['store_roas']}, {m['vs_account_pct']:+}% vs account{', across all platforms' if e['platform'] else ''})."
         elif name == "cuttable.plan" and not step:
             step = res.get("headline")
         elif name == "finaloop.inventory" and not step:
