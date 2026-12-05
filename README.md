@@ -31,7 +31,7 @@ Sign-in, billing, team seats and onboarding screens are left out on purpose in t
   for Anthropic and OpenAI-style tool calling is written but **has not been run against a live model**; setting a
   key switches to it.
 - Production composes copy, storyboards, sizes and UTMs. It does **not** render finished images or video.
-- Checked: 15 backend tests, a production frontend build, and every screen and tab opened in a headless browser with
+- Checked: 17 backend tests, a production frontend build, and every screen and tab opened in a headless browser with
   no console errors; the pixel recorded a real page view and click from the demo page.
 
 See `docs/FEATURE_AUDIT.md` for the feature-by-feature comparison and `docs/ARCHITECTURE.md` for how it fits together.
@@ -49,6 +49,8 @@ The database is created and seeded on first start (`backend/var/slay.db`; delete
 For frontend work: `npm run dev` in `frontend/` (proxies `/api` to port 8000).
 
 ### Connect a real model (optional; replaces the simulated one)
+
+On Render: open the service > Environment > Edit > add the two variables below > Save (it redeploys). Locally:
 
 Set in the server's environment, never in the repo:
 

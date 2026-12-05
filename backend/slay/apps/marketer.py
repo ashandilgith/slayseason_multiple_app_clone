@@ -257,3 +257,57 @@ def weekly_recap():
             "headline": f"Week to {e}: revenue {money(cur['net_revenue'])} ({pct(cur['net_revenue'] - prev['net_revenue'], prev['net_revenue']):+}%), "
                         f"MER {cur['mer']} (was {prev['mer']}), contribution {money(cur['contribution'])}. "
                         f"Decision: {decision['title'] if decision else 'none'}"}
+
+
+@tool("marketer.where_to_invest", "Where to put more money and where to pull it back, across every level at once: "
+      "channel, campaign, product, creative pattern (format, hook, offer) and individual ad. Judged on store ROAS "
+      "against the owner's break-even and on contribution after product costs, with stock checked for products.", dates=True)
+def where_to_invest(start=None, end=None):
+    from . import finaloop, motion
+    s, e = window(start, end)
+    be = db.kv_get("goals")["breakeven_roas"]
+    ads = metrics.ads_perf(s, e)
+    more, less = [], []
+
+    def judge(level, name, g, extra=""):
+        row = {"level": level, "name": name, "spend": g["spend"], "store_roas": g["store_roas"], "platform_roas": g.get("roas"),
+               "contribution": g["contribution"]}
+        if (g["store_roas"] or 0) >= be * 1.15 and g["contribution"] > 0 and g["spend"] >= 500:
+            more.append(dict(row, why=f"Store ROAS {g['store_roas']} against break-even {be}; {money(g['contribution'])} contribution on {money(g['spend'])} spend{extra}"))
+        elif g["contribution"] < 0 and g["spend"] >= 500:
+            less.append(dict(row, why=f"Loses {money(-g['contribution'])} after product costs on {money(g['spend'])} spend (store ROAS {g['store_roas']}, platform claims {g.get('roas')}){extra}"))
+    for g in metrics.group(ads, "platform"):
+        judge("channel", g["group"], g)
+    camps = {c["id"]: c["name"] for c in db.q("SELECT id, name FROM campaigns")}
+    for g in metrics.group(ads, "campaign_id"):
+        judge("campaign", camps[g["group"]], g)
+    for dim in ("format", "hook", "offer"):
+        for g in metrics.group([a for a in ads if a["platform"] != "google"], dim):
+            judge("creative " + dim, g["group"], g, f" across {g['ads']} ads")
+    for a in sorted(ads, key=lambda a: -abs(a["contribution"]))[:14]:
+        if a["status"] == "active":
+            judge("ad", a["name"], a)
+    inv = {}
+    for r in finaloop._inventory():
+        fam = db.one("SELECT family FROM products WHERE sku=?", (r["sku"],))["family"]
+        if r["status"] in ("reorder now", "stockout before next delivery"):
+            inv.setdefault(fam, []).append(f"{r['sku']} {r['status']}")
+    for r in finaloop.sku_margins("family", s, e)["rows"]:
+        row = {"level": "product", "name": r["key"], "spend": r["ad_spend"], "store_roas": None, "platform_roas": None, "contribution": r["contribution"]}
+        warn = "; ".join(inv.get(r["key"], []))
+        if r["key"] == "addon":
+            continue
+        if (r["contribution_margin_pct"] or 0) >= 15 and not warn:
+            more.append(dict(row, why=f"{r['contribution_margin_pct']}% contribution margin after ads ({money(r['contribution'])}); stock is fine"))
+        elif (r["contribution_margin_pct"] or 0) >= 15:
+            less.append(dict(row, why=f"Profitable ({r['contribution_margin_pct']}%) but stock is short: {warn}. Hold spend until it lands"))
+        elif (r["contribution_margin_pct"] or 0) < 6:
+            less.append(dict(row, why=f"Only {r['contribution_margin_pct']}% contribution margin after ads ({money(r['contribution'])} on {money(r['net_revenue'])} revenue)"))
+    more.sort(key=lambda r: -r["contribution"])
+    less.sort(key=lambda r: r["contribution"])
+    lost = sum(-r["contribution"] for r in less if r["level"] == "ad" and r["contribution"] < 0)
+    top, bot = (more or [None])[0], (less or [None])[0]
+    return {"window": [s, e], "breakeven_roas": be, "rows": more, "invest_more": more, "pull_back": less, "losing_ads_total": round(lost, 2),
+            "note": "Levels overlap (an ad sits inside a campaign inside a channel); do not add the figures across levels.",
+            "headline": (f"Invest more in {top['level']} '{top['name']}' ({top['why']}). " if top else "Nothing clearly earns more budget. ")
+                        + (f"Pull back from {bot['level']} '{bot['name']}' ({bot['why']})." if bot else "")}

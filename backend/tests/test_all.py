@@ -181,3 +181,29 @@ def test_password_gate_and_connector():
         assert rpc("tools/call", {"name": "marketer__action_decide", "arguments": {"action_id": 1}})["isError"]
     finally:
         del os.environ["SLAY_ACCESS_PASSWORD"], os.environ["SLAY_MCP_TOKEN"]
+
+
+def test_owner_questions_reach_the_right_evidence():
+    r = ask("What static images work?")
+    assert r["trace"][0]["tool"] == "motion.comparative" and r["trace"][0]["args"]["format"] == "static_image"
+    r = ask("What copy is working?")
+    assert tools_of(r) == ["motion.copy_analysis"] and "Best headline" in r["answer"]
+    r = ask("Which headline works best for the dino kit?")
+    assert r["trace"][0]["args"] == {"family": "dino"}
+    r = ask("Where should I invest more?")
+    assert tools_of(r)[0] == "marketer.where_to_invest" and "Invest more in" in r["answer"]
+    r = ask("Which creatives should I kill?")
+    assert r["trace"][0]["args"].get("ascending") is True and "Worst ad by contribution" in r["answer"]
+    assert tools_of(ask("How much did we make in November?"))[0] == "finaloop.pnl"
+    assert tools_of(ask("Which product is working?"))[0] == "finaloop.sku_margins"
+    assert tools_of(ask("Is Google reporting accurate?"))[0] == "marketer.attribution"
+
+
+def test_copy_analysis_and_where_to_invest_tie_to_ad_spend():
+    w = {"start": "2026-11-01", "end": "2026-11-30"}
+    total = sum(r["spend"] for r in call("motion.top_performing", group_by="platform", min_spend=0, **w)["rows"])
+    assert abs(sum(r["spend"] for r in call("motion.copy_analysis", **w)["headlines"]) - total) < 1
+    inv = call("marketer.where_to_invest", **w)
+    assert inv["invest_more"] and inv["pull_back"] and all(r["contribution"] > 0 for r in inv["invest_more"] if r["level"] != "product")
+    stat = call("motion.top_performing", format="static_image", min_spend=0, **w)["rows"]
+    assert stat and all(r["format"] == "static_image" for r in stat)

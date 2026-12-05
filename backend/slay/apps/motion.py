@@ -23,6 +23,22 @@ def _slim(r):
     return {k: r[k] for k in keep if k in r}
 
 
+FILTERS = {"format": {"type": "string", "description": "only ads of this format, e.g. static_image, ugc_video, carousel"},
+           "family": {"type": "string", "description": "only ads for this product family, e.g. dino, unicorn, bundle"},
+           "hook": {"type": "string"}, "offer": {"type": "string"}}
+
+
+def _only(ads, **f):
+    for k, v in f.items():
+        if v:
+            ads = [a for a in ads if a[k] == v]
+    return ads
+
+
+def _scope(**f):
+    return "".join(f" [{k}={v}]" for k, v in f.items() if v)
+
+
 def _sort(rows, metric):
     rows = [r for r in rows if r.get(metric) is not None]
     return sorted(rows, key=lambda r: r[metric], reverse=metric not in LOW_IS_GOOD)
@@ -31,25 +47,28 @@ def _sort(rows, metric):
 @tool("motion.top_performing", "Creative report: ads (or groups of ads) ranked by a metric. group_by one of ad, "
       "format, hook, angle, offer, creator, family, platform, landing_page. Filter with platform and min_spend.",
       {"group_by": {"type": "string"}, "metric": {"type": "string", "description": "one of " + ", ".join(METRICS)},
-       "platform": {"type": "string"}, "min_spend": {"type": "number"}, "limit": {"type": "integer"}}, dates=True)
-def top_performing(group_by="ad", metric="spend", platform=None, min_spend=50, limit=24, start=None, end=None):
+       "platform": {"type": "string"}, "min_spend": {"type": "number"}, "limit": {"type": "integer"},
+       "ascending": {"type": "boolean", "description": "true lists the worst first"}, **FILTERS}, dates=True)
+def top_performing(group_by="ad", metric="spend", platform=None, min_spend=50, limit=24, ascending=False, format=None, family=None,
+                   hook=None, offer=None, start=None, end=None):
     s, e = window(start, end)
-    rows = metrics.ads_perf(s, e, platform)
+    rows = _only(metrics.ads_perf(s, e, platform), format=format, family=family, hook=hook, offer=offer)
     if group_by != "ad":
         rows = metrics.group(rows, group_by)
-    rows = _sort([r for r in rows if r["spend"] >= min_spend], metric)[:limit]
+    rows = _sort([r for r in rows if r["spend"] >= min_spend], metric)
+    rows = (rows[::-1] if ascending else rows)[:limit]
     best = rows[0] if rows else None
     return {"window": [s, e], "group_by": group_by, "metric": metric, "rows": [_slim(r) for r in rows],
-            "headline": (f"Top {group_by} by {metric}: {best.get('name') or best.get('group')} "
+            "headline": (f"{'Worst' if ascending else 'Top'} {group_by} by {metric}{_scope(format=format, family=family, hook=hook, offer=offer)}: {best.get('name') or best.get('group')} "
                          + (f"({metric} {best[metric]}, spend {money(best['spend'])})" if metric != "spend" else f"({money(best['spend'])})")) if best else "No ads in range"}
 
 
 @tool("motion.comparative", "Comparative analysis: every value of one tag dimension side by side (format, hook, "
       "angle, offer, creator, family, platform), with spend share and how each compares to the account average.",
-      {"dimension": {"type": "string"}, "platform": {"type": "string"}}, dates=True)
-def comparative(dimension="hook", platform=None, start=None, end=None):
+      {"dimension": {"type": "string"}, "platform": {"type": "string"}, **FILTERS}, dates=True)
+def comparative(dimension="hook", platform=None, format=None, family=None, hook=None, offer=None, start=None, end=None):
     s, e = window(start, end)
-    ads = metrics.ads_perf(s, e, platform)
+    ads = _only(metrics.ads_perf(s, e, platform), format=format, family=family, hook=hook, offer=offer)
     rows = sorted(metrics.group(ads, dimension), key=lambda r: -r["spend"])
     total = sum(r["spend"] for r in rows)
     acct = metrics.group([dict(a, all="all") for a in ads], "all")[0] if ads else None
@@ -58,10 +77,14 @@ def comparative(dimension="hook", platform=None, start=None, end=None):
         r["roas_vs_avg"] = pct(r["store_roas"] - acct["store_roas"], acct["store_roas"]) if r["store_roas"] and acct["store_roas"] else None
     win = max(rows, key=lambda r: r["store_roas"] or 0) if rows else None
     lose = min(rows, key=lambda r: r["store_roas"] or 9) if rows else None
+    earn = max(rows, key=lambda r: r["contribution"]) if rows else None
+    burn = min(rows, key=lambda r: r["contribution"]) if rows else None
     return {"window": [s, e], "dimension": dimension, "account": _slim(acct) if acct else None,
             "rows": [dict(_slim(r), spend_share=r["spend_share"], roas_vs_avg=r["roas_vs_avg"]) for r in rows],
-            "headline": (f"By {dimension}: {win['group']} leads (store ROAS {win['store_roas']}, {win['spend_share']}% of "
-                         f"spend); {lose['group']} trails (store ROAS {lose['store_roas']})") if rows else "No data"}
+            "headline": (f"By {dimension}{_scope(format=format, family=family, hook=hook, offer=offer)}: {win['group']} leads (store ROAS {win['store_roas']}, {win['spend_share']}% of "
+                         f"spend); {lose['group']} trails (store ROAS {lose['store_roas']}). After product costs, {earn['group']} earns most "
+                         f"({money(earn['contribution'])}) and {burn['group']} "
+                         + (f"loses {money(-burn['contribution'])}" if burn["contribution"] < 0 else f"earns least ({money(burn['contribution'])})")) if rows else "No data"}
 
 
 @tool("motion.launch_analysis", "Launch analysis: ads launched in the last N days, how each is doing against the "
@@ -231,3 +254,30 @@ def snapshot_create(title="Creative report", group_by="ad", metric="store_roas",
 def snapshots():
     rows = db.q("SELECT id, token, title, created FROM snapshots ORDER BY id DESC")
     return {"rows": rows, "headline": f"{len(rows)} snapshots"}
+
+
+@tool("motion.copy_analysis", "Copy analysis: which words are working. Groups ads by their headline, their primary "
+      "text (body) and their call to action, with ads, spend, click-through rate, store ROAS, CPA and contribution "
+      "for each piece of copy. Filter by platform, format, product family, hook or offer.",
+      {"platform": {"type": "string"}, **FILTERS}, dates=True)
+def copy_analysis(platform=None, format=None, family=None, hook=None, offer=None, start=None, end=None):
+    s, e = window(start, end, 45)
+    ads = _only(metrics.ads_perf(s, e, platform), format=format, family=family, hook=hook, offer=offer)
+    acct = metrics.group([dict(a, all="all") for a in ads], "all")[0] if ads else None
+    out = {}
+    for part in ("headline", "body", "cta"):
+        rows = []
+        for g in metrics.group(ads, part):
+            rows.append({"text": g["group"], "ads": g["ads"], "spend": g["spend"], "ctr": g["ctr"], "store_roas": g["store_roas"],
+                         "cpa": g["store_cpa"], "contribution": g["contribution"],
+                         "vs_account_pct": pct(g["store_roas"] - acct["store_roas"], acct["store_roas"]) if g["store_roas"] and acct["store_roas"] else None})
+        out[part] = sorted(rows, key=lambda r: -(r["store_roas"] or 0))
+    solid = lambda part: [r for r in out[part] if r["spend"] >= 400 and r["store_roas"]]
+    bh, bb = (solid("headline") or [None])[0], (solid("body") or [None])[0]
+    wh = (solid("headline") or [None])[-1]
+    return {"window": [s, e], "account_store_roas": acct["store_roas"] if acct else None, "rows": out["headline"],
+            "headlines": out["headline"], "bodies": out["body"], "calls_to_action": out["cta"],
+            "note": "Copy is compared across ads that also differ in format and offer, so treat a winner as a lead to test, not proof.",
+            "headline": (f"Best headline{_scope(format=format, family=family, hook=hook, offer=offer)}: '{bh['text']}' (store ROAS {bh['store_roas']}, CTR {bh['ctr']}%, "
+                         f"{bh['ads']} ads). Weakest: '{wh['text']}' (store ROAS {wh['store_roas']}). Best body text: '{bb['text']}' "
+                         f"(store ROAS {bb['store_roas']})") if bh and bb else "Not enough spend to compare copy"}
