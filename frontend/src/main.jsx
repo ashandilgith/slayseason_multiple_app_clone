@@ -40,6 +40,13 @@ const NAV = [
     ["competitors", "Competitors", Foreplay],
     ["intelligence", "Business intelligence", Intelligence]]],
   ["Evidence", [["data", "Data & sources", Data]]],
+  ["Cloned apps · full feature set", [
+    ["clone-motion", "Motion · creative analytics", Motion],
+    ["clone-finaloop", "Finaloop · accounting", Finaloop],
+    ["clone-foreplay", "Foreplay · ad research", Foreplay],
+    ["clone-cuttable", "Cuttable · ad production", Cuttable],
+    ["clone-marketer", "Marketer · marketing agent", Marketer],
+    ["clone-pixel", "Pixel and heat maps", Signal]]],
 ];
 const FLAT = NAV.flatMap(([group, items]) => items.map((i) => [...i, group]));
 const PERIODS = [[7, "Last 7 days"], [14, "Last 14 days"], [30, "Last 30 days"], [60, "Last 60 days"], [90, "Last 90 days"]];
