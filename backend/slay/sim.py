@@ -13,6 +13,8 @@ from .registry import manifest, today
 
 # Words a founder uses -> words the tool descriptions use. Expands the question before matching.
 SYNONYMS = {
+    "insight": "insights feed risks opportunities", "insights": "insights feed risks opportunities", "risks": "insights feed risks", "opportunities": "insights feed opportunities",
+    "daily": "daily performance day", "sources": "sources data",
     "profit": "pnl contribution margin operating profit", "profitable": "contribution margin sku", "profitability": "pnl contribution margin",
     "money": "contribution margin", "margin": "margin contribution pnl dashboard", "margins": "margin contribution sku margins",
     "product": "sku product family margins", "products": "sku product family margins", "sku": "sku margins", "skus": "sku margins",
@@ -60,16 +62,16 @@ METRICS = {"roas": "store_roas", "contribution": "contribution", "profit": "cont
            "ctr": "ctr", "spend": "spend", "hook rate": "hook_rate", "hold rate": "hold_rate", "purchases": "purchases", "money": "contribution"}
 LABELS = ("name", "group", "key", "title", "ad", "sku", "value", "brand", "page", "step", "where", "source", "channel", "campaign",
           "sales_date", "element", "description", "headline", "text", "check", "type")
-NUMS = ("contribution", "store_roas", "roas", "spend", "net_revenue", "contribution_margin_pct", "units", "days_of_cover", "status",
+NUMS = ("impact", "action", "contribution", "store_roas", "roas", "spend", "net_revenue", "contribution_margin_pct", "units", "days_of_cover", "status",
         "change_pct", "over_claim_pct", "store_orders", "claimed_purchases", "hit_rate", "drop_pct", "spend_last_7d", "verdict",
         "vs_account_pct", "gap", "field_share", "our_spend_share", "share", "clicks", "visits", "atc_rate", "purchase_rate",
         "sessions", "of_previous_pct", "days_running", "active_ads", "launched_14d", "expected", "difference", "amount",
         "impact_14d", "why", "metric", "likely_driver", "on_hand", "cpa", "ctr", "hook_rate")
-MONEY = {"contribution", "spend", "net_revenue", "spend_last_7d", "expected", "difference", "amount", "impact_14d", "cpa", "revenue",
+MONEY = {"impact", "contribution", "spend", "net_revenue", "spend_last_7d", "expected", "difference", "amount", "impact_14d", "cpa", "revenue",
          "store_revenue", "inventory_value"}
 PCT = {"contribution_margin_pct", "change_pct", "over_claim_pct", "hit_rate", "drop_pct", "vs_account_pct", "field_share",
        "our_spend_share", "share", "atc_rate", "purchase_rate", "of_previous_pct", "ctr", "hook_rate", "spend_share"}
-LISTS = ("issues", "rows", "make_more", "steps", "learnings", "checks", "ads", "package", "stop")
+LISTS = ("issues", "derived", "rows", "make_more", "steps", "learnings", "checks", "ads", "package", "stop")
 FOLLOW = {  # after a tool answers, the one further call worth making when the question asks for it
     "why": {"marketer.anomalies": "motion.fatigue", "marketer.overview": "marketer.anomalies", "finaloop.dashboard": "finaloop.pnl",
             "motion.top_performing": "motion.comparative", "signal.funnel": "signal.heatmap", "finaloop.pnl": "finaloop.sku_margins"},

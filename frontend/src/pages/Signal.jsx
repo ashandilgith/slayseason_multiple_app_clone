@@ -126,11 +126,12 @@ function Share() {
 
 const TABS = ["Heat maps", "Funnel and pages", "By ad", "Install and health", "Share pixel"];
 
-export default function Signal() {
-  const [tab, setTab] = useState(TABS[0]);
+export default function Signal({ only }) {
+  const tabs = only || TABS;
+  const [tab, setTab] = useState(tabs[0]);
   return (
     <>
-      <Tabs tabs={TABS} value={tab} onChange={setTab} />
+      {tabs.length > 1 && <Tabs tabs={tabs} value={tab} onChange={setTab} />}
       {tab === "Heat maps" && <Heatmaps />}
       {tab === "Funnel and pages" && <Funnel />}
       {tab === "By ad" && <ByAd />}

@@ -171,11 +171,12 @@ function Bank() {
 
 const TABS = ["Dashboard", "P&L", "Products", "Inventory", "Balance and cash", "Reconciliation", "Bank feed"];
 
-export default function Finaloop() {
-  const [tab, setTab] = useState(TABS[0]);
+export default function Finaloop({ only }) {
+  const tabs = only || TABS;
+  const [tab, setTab] = useState(tabs[0]);
   return (
     <>
-      <Tabs tabs={TABS} value={tab} onChange={setTab} />
+      {tabs.length > 1 && <Tabs tabs={tabs} value={tab} onChange={setTab} />}
       {tab === "Dashboard" && <Dashboard />}
       {tab === "P&L" && <Pnl />}
       {tab === "Products" && <Products />}

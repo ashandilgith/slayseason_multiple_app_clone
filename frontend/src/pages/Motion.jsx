@@ -158,12 +158,13 @@ function Snapshots() {
 
 const TABS = ["Top performing", "Compare", "Launches", "Tags", "Fatigue", "Leaderboard", "Make next", "Share"];
 
-export default function Motion() {
-  const [tab, setTab] = useState(TABS[0]);
+export default function Motion({ only }) {
+  const tabs = only || TABS;
+  const [tab, setTab] = useState(tabs[0]);
   const [ad, open] = useState(null);
   return (
     <>
-      <Tabs tabs={TABS} value={tab} onChange={setTab} />
+      {tabs.length > 1 && <Tabs tabs={tabs} value={tab} onChange={setTab} />}
       {tab === "Top performing" && <Top open={open} />}
       {tab === "Compare" && <Compare />}
       {tab === "Launches" && <Launches open={open} />}

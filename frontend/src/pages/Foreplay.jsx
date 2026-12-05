@@ -178,11 +178,12 @@ export function BriefBody({ data }) {
 
 const TABS = ["Discovery", "Spyder", "Swipe file", "Lens", "Briefs"];
 
-export default function Foreplay() {
-  const [tab, setTab] = useState(TABS[0]);
+export default function Foreplay({ only }) {
+  const tabs = only || TABS;
+  const [tab, setTab] = useState(tabs[0]);
   return (
     <>
-      <Tabs tabs={TABS} value={tab} onChange={setTab} />
+      {tabs.length > 1 && <Tabs tabs={tabs} value={tab} onChange={setTab} />}
       {tab === "Discovery" && <Discovery />}
       {tab === "Spyder" && <Spyder />}
       {tab === "Swipe file" && <Swipe toBriefs={() => setTab("Briefs")} />}

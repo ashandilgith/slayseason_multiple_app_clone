@@ -132,11 +132,12 @@ function Recap() {
 
 const TABS = ["Overview", "Attribution", "Campaigns", "Anomalies", "Suggestions", "Approvals", "Weekly recap"];
 
-export default function Marketer() {
-  const [tab, setTab] = useState(TABS[0]);
+export default function Marketer({ only }) {
+  const tabs = only || TABS;
+  const [tab, setTab] = useState(tabs[0]);
   return (
     <>
-      <Tabs tabs={TABS} value={tab} onChange={setTab} />
+      {tabs.length > 1 && <Tabs tabs={tabs} value={tab} onChange={setTab} />}
       {tab === "Overview" && <Overview />}
       {tab === "Attribution" && <Attribution />}
       {tab === "Campaigns" && <Campaigns />}

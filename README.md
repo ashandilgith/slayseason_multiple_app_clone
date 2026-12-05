@@ -1,4 +1,20 @@
-# SlaySeason: multi-app clone
+# SlaySeason: multi-app clone (branch `slayseason-ui`)
+
+**Two versions live in this repo.** `main` is the cloned app, organised by the five reference apps. This branch,
+`slayseason-ui`, is the same backend and tools behind a SlaySeason-style interface built for insights:
+
+- **Business overview**: Shopify sales, ad spend per platform and derived figures as cards with sparklines, then
+  the top six things that need attention.
+- **Business intelligence**: the full ranked insight feed (risks, opportunities, observations) across finance,
+  products and stock, paid media, creatives, competitors and the storefront. Each card shows the evidence, the money
+  at stake, what to do, and the tool it is based on.
+- **Daily performance**, **Reviews & decisions** (approvals plus every question asked with its evidence),
+  **Paid media**, **Creatives** (performance and production board), **Products**, **Finance**, **Competitors**,
+  **Data & sources** (source list, pixel and heat maps), and **Jarvis** in a drawer on every screen.
+
+New on this branch: `backend/slay/apps/insights.py` (4 tools: `insights.business_overview`, `insights.feed`,
+`insights.daily`, `insights.sources`), `frontend/src/pages/Insights.jsx`, `frontend/src/slay.css`, a new
+`frontend/src/main.jsx`. To deploy this version on Render, pick this branch when creating the Blueprint.
 
 One product for a Shopify founder that covers the jobs of five reference apps, plus the store pixel and heat maps,
 on one shared set of data and one agent.
@@ -11,7 +27,7 @@ on one shared set of data and one agent.
 | Production | Cuttable | Brand kit, production plan from results and stock, batch generation with variations and sizes, brand checks, swap one component, review, publish package, learnings |
 | Finance | Finaloop | Accrual P&L by month and channel, FIFO COGS, SKU and size margins, inventory and POs, balance sheet, cash flow, payout reconciliation, bank feed review |
 | Pixel and heat maps | (own) | Shopify custom pixel, theme heat-map script, click and scroll maps, funnel, behaviour per ad, read-only pixel sharing |
-| Agent | (own) | One tool loop over all 62 tools |
+| Agent | (own) | One tool loop over all 66 tools |
 
 Sign-in, billing, team seats and onboarding screens are left out on purpose in this first stage.
 
@@ -27,7 +43,7 @@ Sign-in, billing, team seats and onboarding screens are left out on purpose in t
   for Anthropic and OpenAI-style tool calling is written but **has not been run against a live model**; setting a
   key switches to it.
 - Production composes copy, storyboards, sizes and UTMs. It does **not** render finished images or video.
-- Checked: 15 backend tests, a production frontend build, and every screen and tab opened in a headless browser with
+- Checked: 16 backend tests, a production frontend build, and every screen and tab opened in a headless browser with
   no console errors; the pixel recorded a real page view and click from the demo page.
 
 See `docs/FEATURE_AUDIT.md` for the feature-by-feature comparison and `docs/ARCHITECTURE.md` for how it fits together.

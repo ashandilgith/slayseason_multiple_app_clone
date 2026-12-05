@@ -143,11 +143,12 @@ function Learnings() {
 
 const TABS = ["Plan", "Review and publish", "Brand kit", "Learnings"];
 
-export default function Cuttable() {
-  const [tab, setTab] = useState(TABS[0]);
+export default function Cuttable({ only }) {
+  const tabs = only || TABS;
+  const [tab, setTab] = useState(tabs[0]);
   return (
     <>
-      <Tabs tabs={TABS} value={tab} onChange={setTab} />
+      {tabs.length > 1 && <Tabs tabs={tabs} value={tab} onChange={setTab} />}
       {tab === "Plan" && <Plan go={() => setTab("Review and publish")} />}
       {tab === "Review and publish" && <Review />}
       {tab === "Brand kit" && <Kit />}

@@ -174,3 +174,17 @@ def test_password_gate_and_connector():
         assert rpc("tools/call", {"name": "marketer__action_decide", "arguments": {"action_id": 1}})["isError"]
     finally:
         del os.environ["SLAY_ACCESS_PASSWORD"], os.environ["SLAY_MCP_TOKEN"]
+
+
+def test_insight_feed_is_ranked_and_ties_to_the_modules():
+    fd = call("insights.feed")
+    kinds = [r["kind"] for r in fd["rows"]]
+    assert kinds == sorted(kinds, key=["risk", "opportunity", "info"].index)
+    assert {r["area"] for r in fd["rows"]} == {"finance", "products", "paid_media", "creatives", "competitors", "storefront"}
+    assert all(r["source"] in registry.TOOLS for r in fd["rows"])
+    assert all(r["area"] == "products" for r in call("insights.feed", area="products")["rows"])
+    ov = call("insights.business_overview", start="2026-11-01", end="2026-11-30")
+    spend = sum(c["value"] for c in ov["spend"])
+    assert abs(spend - next(c["value"] for c in ov["derived"] if c["key"] == "ad_spend")) < 0.05
+    assert abs(spend + call("finaloop.pnl", by="total", start="2026-11-01", end="2026-11-30")["total"]["ad_spend"]) < 1
+    assert "insights.feed" in tools_of(ask("What are the biggest risks and insights right now?"))
