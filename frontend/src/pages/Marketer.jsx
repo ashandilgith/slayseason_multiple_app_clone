@@ -70,7 +70,7 @@ function Anomalies() {
   );
 }
 
-const KIND = { scale_budget: ["scale", "good"], pause_ad: ["pause", "bad"], refresh_creative: ["refresh", "warn"], publish_ads: ["publish", "good"] };
+const KIND = { scale_budget: ["scale", "good"], pause_ad: ["pause", "bad"], review_ad: ["review", "warn"], refresh_creative: ["refresh", "warn"], publish_ads: ["publish", "good"] };
 
 function Suggestions({ go }) {
   const q = useTool("marketer.suggestions", {}, false);
@@ -87,7 +87,9 @@ function Suggestions({ go }) {
         <>
           <Headline>{d.headline}</Headline>
           <div className="filters"><Btn kind="primary" onClick={async () => { await tool("marketer.suggestions", { queue: true }); go(); }}>Send all to approvals</Btn></div>
-          <Card><Table cols={[{ k: "kind", f: (k) => <Tag tone={KIND[k][1]}>{KIND[k][0]}</Tag> }, { k: "title", f: "label" }, { k: "why", f: "label" }, { k: "from_daily", label: "Daily now", f: "money" }, { k: "to_daily", label: "Daily after", f: "money" }, { k: "impact_14d", label: "Contribution / 14d", f: "money" }]} rows={d.rows} /></Card>
+          {d.limit && <div className={`note ${d.holds.length ? "bad" : ""}`}>Owner's limit: {d.limit.max_budget_shift_pct_per_week}% a week, which is at most {f.money(d.limit.most_daily_budget_that_may_be_added)} of daily budget added on {f.money(d.limit.ad_spend_last_7_days)} spent in the last 7 days. These suggestions add {f.money(d.limit.daily_budget_added_by_these_suggestions)}.{d.holds.length ? ` Increases are held: ${d.holds.join("; ")}.` : ""}</div>}
+          {d.held.length > 0 && <Card title="Increases held back"><Table cols={[{ k: "name", f: "label" }, { k: "store_roas", f: "x" }, { k: "contribution", f: "money" }, { k: "held_because", f: "label" }]} rows={d.held} /></Card>}
+          <Card><Table cols={[{ k: "kind", f: (k) => <Tag tone={KIND[k]?.[1]}>{KIND[k]?.[0] || k}</Tag> }, { k: "title", f: "label" }, { k: "why", f: "label" }, { k: "from_daily", label: "Daily now", f: "money" }, { k: "to_daily", label: "Daily after", f: "money" }, { k: "impact_14d", label: "Contribution / 14d", f: "money" }]} rows={d.rows} /></Card>
         </>
       )}</Loader>
     </>

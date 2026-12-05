@@ -254,11 +254,53 @@ def test_new_tools_tie_out():
     c = call("marketer.customers", **w)
     assert c["now"]["new"]["orders"] + c["now"]["returning"]["orders"] == next(k["value"] for k in call("marketer.overview", **w)["kpis"] if k["key"] == "orders")
     m = call("marketer.movers", **w)
-    assert m["previous_window"] == ["2026-10-02", "2026-10-31"] and all(r["change"] > 0 for r in m["improving"]) and all(r["change"] < 0 for r in m["deteriorating"])
+    assert m["previous_window"] == ["2026-10-01", "2026-10-31"] and all(r["change"] > 0 for r in m["improving"]) and all(r["change"] < 0 for r in m["deteriorating"])
     t = call("marketer.tracking_check", platform="meta", start="2026-11-24", end="2026-11-30")
     assert t["window"][0] == "2026-11-03" and t["rows"][0]["verdict"] == "no break detected"
     db.x("UPDATE orders SET source='direct', utm_content=NULL WHERE source='meta' AND date>='2026-11-27'")
     assert "likely break" in call("marketer.tracking_check", platform="meta")["rows"][0]["verdict"]
+
+
+def test_calendar_months_are_compared_with_the_right_months():
+    r = ask("Compare November to October: what improved and what got worse?")
+    assert r["trace"][0]["args"] == {"start": "2026-11-01", "end": "2026-11-30", "compare_start": "2026-10-01", "compare_end": "2026-10-31"}
+    assert "2026-11-01 to 2026-11-30, compared with 2026-10-01 to 2026-10-31" in r["answer"]
+    assert call("marketer.movers", start="2026-10-01", end="2026-10-31")["previous_window"] == ["2026-09-01", "2026-09-30"]
+    assert call("marketer.overview", start="2026-11-01", end="2026-11-30")["previous_window"] == ["2026-10-01", "2026-10-31"]
+    assert call("marketer.overview", start="2026-11-01", end="2026-11-10")["previous_window"] == ["2026-10-01", "2026-10-10"]
+    assert call("marketer.overview", start="2026-11-05", end="2026-11-11")["previous_window"] == ["2026-10-29", "2026-11-04"]
+    r = ask("What was contribution last month?")
+    assert any(s["args"].get("start") == "2026-10-01" and s["args"].get("end") == "2026-10-31" for s in r["trace"])
+
+
+def test_budget_increases_never_exceed_the_owners_limit():
+    sg = call("marketer.suggestions")
+    lim = sg["limit"]
+    ups = [r for r in sg["rows"] if r["kind"] == "scale_budget"]
+    assert ups and lim["within_limit"] and round(sum(r["to_daily"] - r["from_daily"] for r in ups), 2) <= lim["most_daily_budget_that_may_be_added"] + 0.01
+    assert all(r["to_daily"] <= r["from_daily"] * (1 + lim["max_budget_shift_pct_per_week"] / 100) + 0.01 for r in ups)
+    call("marketer.goals_update", changes='{"min_contribution_margin_pct": 60}')
+    held = call("marketer.suggestions")
+    assert not [r for r in held["rows"] if r["kind"] == "scale_budget"] and "below the owner's floor" in held["headline"] and held["held"]
+    assert call("marketer.where_to_invest")["headline"].startswith("No spend increase can be recommended yet")
+    call("marketer.goals_update", changes='{"min_contribution_margin_pct": null}')
+
+
+def test_stand_in_model_loop_number_check_and_writer_only():
+    p = client.post("/api/agent/standin/start", json={"question": "Which sizes make the most money?"}).json()
+    assert p["step"] == 1 and "finaloop.sku_margins" in p["paste_this"] and p["api_payload"]["messages"][1]["content"] == "Which sizes make the most money?"
+    p2 = client.post("/api/agent/standin/continue", json={"run_id": p["run_id"], "reply": '```json\n{"tool_calls": [{"name": "finaloop.sku_margins", "arguments": {"group_by": "variant"}}, {"name": "marketer.action_decide", "arguments": {"action_id": 1}}]}\n```'}).json()
+    assert p2["step"] == 2 and not p2["done"] and p2["trace"][0]["ok"] and not p2["trace"][1]["ok"]  # owner-only tool refused
+    best = call("finaloop.sku_margins", group_by="variant")["rows"][0]
+    good = client.post("/api/agent/standin/continue", json={"run_id": p["run_id"], "model": "astra6",
+                       "reply": '{"answer": "%s leads with $%s contribution. Next month it will make $123,456."}' % (best["key"], f"{best['contribution']:,.0f}")}).json()
+    assert good["done"] and good["mode"] == "stand-in (astra6)" and good["number_check"]["not_found_in_tool_results"] == ["$123,456"]
+    assert "NOT in the tool results" in good["answer"]
+    assert client.post("/api/agent/standin/continue", json={"run_id": p["run_id"], "reply": "x"}).status_code == 404
+    w = client.post("/api/agent/standin/start", json={"question": "Is Meta tracking broken?", "writer_only": True}).json()
+    assert [t["tool"] for t in w["trace"]][0] == "marketer.tracking_check" and "=== TOOLS ===" not in w["paste_this"]
+    done = client.post("/api/agent/standin/continue", json={"run_id": w["run_id"], "reply": "No break is visible from the store side."}).json()
+    assert done["done"] and done["number_check"]["not_found_in_tool_results"] == []
 
 
 def test_import_path_round_trip_reset_and_bad_packet():
@@ -282,6 +324,14 @@ def test_import_path_round_trip_reset_and_bad_packet():
     att = call("marketer.attribution")
     assert att["headline"].startswith("Unknown per platform") and att["rows"][0]["store_orders"] is None
     assert "attribution_basis" in call("motion.top_performing")
+    assert "attribution_basis" not in call("marketer.customers")
+    cu = call("marketer.customers", start="2026-11-01", end="2026-11-30")
+    assert cu["headline"].startswith("Unknown beyond a lower bound") and "at least" in cu["headline"] and cu["history_from"] == "2026-09-02"
+    assert not [r for r in call("marketer.suggestions")["rows"] if r["kind"] in ("scale_budget", "pause_ad")]  # nothing spend-moving on unverified figures
+    src = call("finaloop.sku_margins")["sources"]
+    assert [s_["file"] for s_ in src] == ["shopify_orders_export.csv", "shopify_products_export.csv", "shipping_invoices.csv"]
+    r2 = ask("Which product is working?")
+    assert "Files and fields used:" in r2["answer"] and "shopify_orders_export.csv: Name, Created at" in r2["answer"]
     r = ask("Is Meta tracking broken?")
     assert r["answer"].startswith("Unknown:") and "no ad tags" in r["answer"]
     assert "platform-reported" in ask("Where should I invest more?")["answer"] or "no ad tags" in ask("Where should I invest more?")["answer"]

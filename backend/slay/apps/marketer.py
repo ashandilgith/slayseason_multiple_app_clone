@@ -26,10 +26,10 @@ def _blend(s, e):
 
 @tool("marketer.overview", "Blended marketing overview: net revenue, ad spend, MER (revenue / ad spend), new "
       "customers, blended CAC, AOV and contribution, against the previous period, with a per-channel table and a "
-      "daily series.", dates=True)
-def overview(start=None, end=None):
+      "daily series.", dates=True, compare=True)
+def overview(start=None, end=None, compare_start=None, compare_end=None):
     s, e = window(start, end)
-    ps, pe = prev_window(s, e)
+    ps, pe = prev_window(s, e, compare_start, compare_end)
     cur, prev = _blend(s, e), _blend(ps, pe)
     kpis = [{"key": k, "value": cur[k], "previous": prev[k],
              "change_pct": pct(cur[k] - prev[k], abs(prev[k])) if prev[k] else None} for k in cur]
@@ -176,29 +176,64 @@ def anomalies(threshold_pct=20):
             + f"; {len(out) - len(bad)} improved"}
 
 
+def spend_holds():
+    """Reasons no budget increase may be proposed right now, from the owner's rules and what can be verified."""
+    from . import finaloop
+    g, holds = db.kv_get("goals"), []
+    if db.kv_get("attribution") == "platform":
+        holds.append("per-ad contribution is unverified, because orders carry no ad tags and the figures are platform-reported")
+    floor = g.get("min_contribution_margin_pct")
+    if floor:
+        s, e = window(None, None, 30)
+        m = finaloop._pnl(s, e)["contribution_margin_pct"]
+        if m is not None and m < float(floor):
+            holds.append(f"contribution margin over {s} to {e} is {m}%, below the owner's floor of {floor}%")
+    return holds
+
+
 @tool("marketer.suggestions", "Budget and creative suggestions inside the owner's rules (break-even ROAS, maximum "
       "daily budget change): scale ads that beat break-even on store ROAS with positive contribution, cut ads that "
       "lose money after product costs, refresh fatigued ads. queue=true adds them to the approvals queue. Nothing "
       "is ever applied to an ad platform.", {"queue": {"type": "boolean"}}, writes=True)
 def suggestions(queue=False):
-    from . import motion
+    from . import finaloop, motion
     g = db.kv_get("goals")
     s, e = window(None, None, 14)
     ads = [a for a in metrics.ads_perf(s, e) if a["status"] == "active" and a["spend"] >= 200]
-    step = g["max_daily_budget_change_pct"]
-    out = []
-    for a in ads:
+    step = float(g["max_daily_budget_change_pct"])
+    w0 = window(None, None, 7)
+    week_spend = sum(v["spend"] for v in metrics.ad_spend(*w0).values())
+    cap = round(week_spend / 7 * step / 100, 2)  # the most daily budget the owner allows to be added in a week
+    holds = spend_holds()
+    short = {}
+    for r in finaloop._inventory():
+        if r["status"] in ("reorder now", "stockout before next delivery"):
+            fam = db.one("SELECT family FROM products WHERE sku=?", (r["sku"],))["family"]
+            short.setdefault(fam, []).append(r["sku"])
+    out, held, added = [], [], 0.0
+    for a in sorted(ads, key=lambda a: -a["contribution"]):
         daily = a["spend"] / 14
         if (a["store_roas"] or 0) >= g["breakeven_roas"] * 1.2 and a["contribution"] > 0:
-            out.append({"kind": "scale_budget", "ad_id": a["id"], "title": f"Raise budget {step}% on {a['name']}",
+            raise_by = round(min(daily * step / 100, cap - added), 2)
+            why_not = (holds[0] if holds else f"stock is short on {', '.join(short[a['family']])}" if a["family"] in short
+                       else "the owner's weekly limit is already used by the increases above" if raise_by <= 0.5 else None)
+            if why_not:
+                held.append({"ad_id": a["id"], "name": a["name"], "store_roas": a["store_roas"], "contribution": a["contribution"], "held_because": why_not})
+                continue
+            added += raise_by
+            out.append({"kind": "scale_budget", "ad_id": a["id"], "title": f"Raise daily budget by {money(raise_by)} ({pct(raise_by, daily)}%) on {a['name']}",
                         "why": f"Store ROAS {a['store_roas']} vs break-even {g['breakeven_roas']}; contribution "
                                f"{money(a['contribution'])} in 14 days", "from_daily": round(daily, 2),
-                        "to_daily": round(daily * (1 + step / 100), 2), "impact_14d": round(a["contribution"] * step / 100, 2)})
+                        "to_daily": round(daily + raise_by, 2), "impact_14d": round(a["contribution"] * raise_by / daily, 2) if daily else None})
         elif a["contribution"] < -150:
             out.append({"kind": "pause_ad", "ad_id": a["id"], "title": f"Pause {a['name']}",
                         "why": f"Lost {money(-a['contribution'])} after product costs in 14 days (store ROAS "
                                f"{a['store_roas']}, platform claims {a['roas']})", "from_daily": round(daily, 2),
                         "to_daily": 0, "impact_14d": round(-a["contribution"], 2)})
+    if db.kv_get("attribution") == "platform":  # a pause on unverified figures is a review, not an instruction
+        for r in out:
+            if r["kind"] == "pause_ad":
+                r["kind"], r["title"] = "review_ad", r["title"].replace("Pause", "Review before pausing")
     for f in motion.fatigue()["rows"][:4]:
         out.append({"kind": "refresh_creative", "ad_id": f["id"], "title": f"Replace fatigued ad {f['name']}",
                     "why": f"CTR fell {f['drop_pct']}% since launch ({f['ctr_first_14d']}% to {f['ctr_last_7d']}%)",
@@ -211,12 +246,15 @@ def suggestions(queue=False):
             if r["title"] not in open_titles:
                 db.x("INSERT INTO actions(created,app,kind,title,detail,status) VALUES(?,?,?,?,?,?)",
                      (today().isoformat(), "marketer", r["kind"], r["title"], json.dumps(r), "pending"))
-    gain = sum(r["impact_14d"] or 0 for r in out)
-    return {"rules": g, "rows": out, "queued": bool(queue),
-            "headline": f"{len(out)} suggestions worth about {money(gain)} of contribution per 14 days: "
-                        f"{sum(1 for r in out if r['kind'] == 'scale_budget')} to scale, "
-                        f"{sum(1 for r in out if r['kind'] == 'pause_ad')} to pause, "
-                        f"{sum(1 for r in out if r['kind'] == 'refresh_creative')} to refresh"}
+    n = {k: sum(1 for r in out if r["kind"] == k) for k in ("scale_budget", "pause_ad", "review_ad", "refresh_creative")}
+    limit = {"max_budget_shift_pct_per_week": step, "ad_spend_last_7_days": round(week_spend, 2), "most_daily_budget_that_may_be_added": cap,
+             "daily_budget_added_by_these_suggestions": round(added, 2), "within_limit": added <= cap + 0.01}
+    lead = (f"No budget increase is proposed: {'; '.join(holds)}. " if holds else
+            f"Increases add {money(added)} a day, inside the owner's limit of {step:g}% a week ({money(cap)} a day on {money(week_spend)} spent in the last 7 days). ")
+    return {"rules": g, "rows": out, "held": held, "holds": holds, "limit": limit, "queued": bool(queue),
+            "advice": ("Hold spend increases until " + "; and ".join(h.split(",")[0] for h in holds) + " is resolved.") if holds else None,
+            "headline": lead + f"{len(out)} suggestions: {n['scale_budget']} to scale, {n['pause_ad']} to pause, {n['review_ad']} to review, "
+                        f"{n['refresh_creative']} to refresh; {len(held)} increases held back"}
 
 
 @tool("marketer.actions", "The approvals queue: everything any module has prepared for the owner (budget changes, "
@@ -330,6 +368,17 @@ def where_to_invest(start=None, end=None):
     less.sort(key=lambda r: r["contribution"])
     lost = sum(-r["contribution"] for r in less if r["level"] == "ad" and r["contribution"] < 0)
     top, bot = (more or [None])[0], (less or [None])[0]
+    holds = spend_holds()
+    if holds:
+        g = db.kv_get("goals")
+        return {"window": [s, e], "breakeven_roas": be, "rows": [], "candidates_once_resolved": more, "invest_more": [], "pull_back": less,
+                "holds": holds, "unknown": "No spend increase can be recommended yet: " + "; ".join(holds) + ".",
+                "advice": "Resolve that first. Any later increase must also stay inside the owner's limit of "
+                          f"{g['max_daily_budget_change_pct']:g}% a week.",
+                "note": "Levels overlap (an ad sits inside a campaign inside a channel); do not add the figures across levels.",
+                "headline": "No spend increase can be recommended yet: " + "; ".join(holds) + "."
+                            + (f" Strongest candidate once resolved: {top['level']} '{top['name']}'." if top else "")
+                            + (f" Weakest: {bot['level']} '{bot['name']}' ({bot['why']})." if bot else "")}
     return {"window": [s, e], "breakeven_roas": be, "rows": more, "invest_more": more, "pull_back": less, "losing_ads_total": round(lost, 2),
             "note": "Levels overlap (an ad sits inside a campaign inside a channel); do not add the figures across levels.",
             "headline": (f"Invest more in {top['level']} '{top['name']}' ({top['why']}). " if top else "Nothing clearly earns more budget. ")
@@ -339,11 +388,11 @@ def where_to_invest(start=None, end=None):
 @tool("marketer.movers", "What is improving and what is deteriorating: compares the chosen period with the equal-length "
       "period before it for the store, each channel, campaign, product, creative pattern (format, hook, offer) and ad, "
       "and lists the biggest gains and losses in contribution after product costs and ad spend, with store ROAS and "
-      "spend beside each. Optional platform filter.", {"platform": {"type": "string"}}, dates=True)
-def movers(platform=None, start=None, end=None):
+      "spend beside each. Optional platform filter.", {"platform": {"type": "string"}}, dates=True, compare=True)
+def movers(platform=None, start=None, end=None, compare_start=None, compare_end=None):
     from . import finaloop
     s, e = window(start, end)
-    ps, pe = prev_window(s, e)
+    ps, pe = prev_window(s, e, compare_start, compare_end)
     cur, prev = metrics.ads_perf(s, e, platform), metrics.ads_perf(ps, pe, platform)
     rows = []
 
@@ -386,8 +435,8 @@ def movers(platform=None, start=None, end=None):
     t, b = (up or [None])[0], (down or [None])[0]
     return {"window": [s, e], "previous_window": [ps, pe], "store": store if not platform else None, "rows": up, "improving": up[:15],
             "deteriorating": down[:15],
-            "note": "Both periods are the same length. The later period includes the holiday build-up, so rising sales alone are not "
-                    "an improvement; contribution and store ROAS are the test. Levels overlap, so do not add across them.",
+            "note": f"Compared {s} to {e} with {ps} to {pe}. Rising sales alone are not an improvement; contribution and store ROAS are "
+                    "the test. Levels overlap, so do not add across them.",
             "headline": f"{s} to {e} against {ps} to {pe}{' on ' + platform if platform else ''}: "
                         + (f"most improved is {t['level']} '{t['name']}' ({t['why']}). " if t else "nothing improved. ")
                         + (f"Most deteriorated is {b['level']} '{b['name']}' ({b['why']})." if b else "Nothing deteriorated.")}
@@ -395,10 +444,14 @@ def movers(platform=None, start=None, end=None):
 
 @tool("marketer.customers", "New against returning customers: orders, net revenue, average order value and margin before "
       "ads for each, the split per source (meta, google, tiktok, email, organic, direct, amazon), and the same for the "
-      "previous period. Optional platform puts one source first.", {"platform": {"type": "string"}}, dates=True)
-def customers(platform=None, start=None, end=None):
+      "previous period. Optional platform puts one source first.", {"platform": {"type": "string"}}, dates=True, compare=True)
+def customers(platform=None, start=None, end=None, compare_start=None, compare_end=None):
     s, e = window(start, end)
-    ps, pe = prev_window(s, e)
+    ps, pe = prev_window(s, e, compare_start, compare_end)
+    hist = db.kv_get("customer_history") or {"basis": "flag"}
+    if hist["basis"] == "packet" and not hist.get("has_ids"):
+        msg = ("Unknown: these orders carry no customer identifier, so new and returning customers cannot be told apart.")
+        return {"window": [s, e], "previous_window": [ps, pe], "rows": [], "unknown": msg, "headline": msg}
 
     def split(a, b):
         rows = db.q("""SELECT new_customer, COUNT(*) orders, ROUND(SUM(gross-discount-refund+shipping_charged),2) revenue,
@@ -425,6 +478,14 @@ def customers(platform=None, start=None, end=None):
     n, r_ = cur.get("new", {}), cur.get("returning", {})
     pn = prev.get("new", {})
     lead = next((x for x in by if x["source"] == platform), None)
+    if hist["basis"] == "packet":
+        unknown = (f"Unknown beyond a lower bound: buyer history starts on {hist['from']}, the first day of the imported orders. A customer who "
+                   f"bought before then looks new here, so returning customers are undercounted and new customers overcounted, most of all early in the data.")
+        return {"window": [s, e], "previous_window": [ps, pe], "now": cur, "previous": prev, "rows": by, "unknown": unknown, "history_from": hist["from"],
+                "advice": "Export orders from further back (or Shopify's customer first-order date) before deciding anything on new against returning.",
+                "headline": unknown + f" Within that limit, {s} to {e}: at least {r_.get('orders', 0)} orders came from customers seen earlier in the data, "
+                            f"and at most {n.get('orders', 0)} from first-time buyers ({ps} to {pe}: at least {prev.get('returning', {}).get('orders', 0)} "
+                            f"and at most {pn.get('orders', 0)})."}
     return {"window": [s, e], "previous_window": [ps, pe], "now": cur, "previous": prev, "rows": by,
             "note": "'New' is the store's first-order flag on each order. Paid sources only count orders that kept their UTM tag.",
             "headline": (f"{platform.title()}: {lead['new_orders']} new and {lead['returning_orders']} returning customer orders "
