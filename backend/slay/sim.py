@@ -53,6 +53,22 @@ SYNONYMS = {
 STOP = set("""a an and any are as at be been by can did do does for from get give has have how i if in is it its me my of on
 or our out show so tell than that the their them there these this to us was we were what when where which who why will with you your
 should would could much many more most make made after before about into over under all each per vs not no yes please""".split())
+# Common ways an owner phrases a question -> the tools that answer it. Adds to the word match above.
+PHRASES = [
+    (r"\bstatic|\bimages?\b|\bcarousel|\bugc\b|\bvideos?\b", {"motion.comparative": 7, "motion.top_performing": 6}),
+    (r"\bcopy\b|headline|wording|\bwords\b|\btext\b|messag|caption", {"motion.copy_analysis": 12}),
+    (r"invest|double down|put more|more budget|more money|\bscale\b|where.*\b(spend|budget)\b", {"marketer.where_to_invest": 12}),
+    (r"wast|losing money|lose money|\bkill\b|stop spending|cut back|pull back|burning", {"marketer.where_to_invest": 12}),
+    (r"how much.*\b(make|made|earn|earned|profit)|true profit|profitab|bottom line|did we make", {"finaloop.pnl": 12}),
+    (r"accurate|\btrust\b|over.?claim|inflat|reporting (right|correct)|believe", {"marketer.attribution": 12}),
+    (r"what('s| is)? ?work|what works|summary.*(ads|creativ)|pattern", {"motion.what_to_make_next": 16}),
+    (r"discount|\boffers?\b|promo|bogo|free shipping", {"motion.comparative": 12}),
+    (r"which products?|what products?|best.?sell|product.*work", {"finaloop.sku_margins": 9}),
+    (r"going on with|how is|how are|what about", {"marketer.campaigns": 4, "marketer.anomalies": 3}),
+    (r"best (ad|creative|performer)|top (ad|creative)|individual ad", {"motion.top_performing": 9}),
+]
+OWN_FORMATS = {"static": "static_image", "statics": "static_image", "image": "static_image", "images": "static_image", "ugc": "ugc_video",
+               "founder": "founder_video", "carousel": "carousel", "carousels": "carousel", "demo": "product_demo_video"}
 ACTION_VERBS = {"create", "draft", "generate", "build", "queue", "save", "write", "prepare", "package", "send", "start", "track"}
 PLATFORMS = {"meta": "meta", "facebook": "meta", "instagram": "meta", "google": "google", "tiktok": "tiktok"}
 DIMS = {"hook": "hook", "hooks": "hook", "format": "format", "formats": "format", "angle": "angle", "angles": "angle",
@@ -62,11 +78,11 @@ METRICS = {"roas": "store_roas", "contribution": "contribution", "profit": "cont
            "ctr": "ctr", "spend": "spend", "hook rate": "hook_rate", "hold rate": "hold_rate", "purchases": "purchases", "money": "contribution"}
 LABELS = ("name", "group", "key", "title", "ad", "sku", "value", "brand", "page", "step", "where", "source", "channel", "campaign",
           "sales_date", "element", "description", "headline", "text", "check", "type")
-NUMS = ("impact", "action", "contribution", "store_roas", "roas", "spend", "net_revenue", "contribution_margin_pct", "units", "days_of_cover", "status",
+NUMS = ("why", "impact", "action", "contribution", "store_roas", "roas", "spend", "net_revenue", "contribution_margin_pct", "units", "days_of_cover", "status",
         "change_pct", "over_claim_pct", "store_orders", "claimed_purchases", "hit_rate", "drop_pct", "spend_last_7d", "verdict",
         "vs_account_pct", "gap", "field_share", "our_spend_share", "share", "clicks", "visits", "atc_rate", "purchase_rate",
         "sessions", "of_previous_pct", "days_running", "active_ads", "launched_14d", "expected", "difference", "amount",
-        "impact_14d", "why", "metric", "likely_driver", "on_hand", "cpa", "ctr", "hook_rate")
+        "impact_14d", "metric", "likely_driver", "on_hand", "cpa", "ctr", "hook_rate")
 MONEY = {"impact", "contribution", "spend", "net_revenue", "spend_last_7d", "expected", "difference", "amount", "impact_14d", "cpa", "revenue",
          "store_revenue", "inventory_value"}
 PCT = {"contribution_margin_pct", "change_pct", "over_claim_pct", "hit_rate", "drop_pct", "vs_account_pct", "field_share",
@@ -129,6 +145,10 @@ def understand(question):
     for dim, col in (("hook", "hook"), ("format", "format"), ("angle", "angle"), ("offer", "offer")):
         vals = [r[col] for r in db.q(f"SELECT DISTINCT {col} FROM comp_ads")]
         e["v_" + dim] = next((v for v in vals if v.replace("_", " ") in ql or v in ql), None)
+    e["v_format"] = e["v_format"] or next((OWN_FORMATS[w] for w in words if w in OWN_FORMATS), None)
+    if e["v_format"] and e["dimension"] == "format":
+        e["dimension"] = None  # "which static images work" names a format to look inside, not a comparison of formats
+    e["ql"] = ql
     return e
 
 
@@ -144,10 +164,22 @@ def _args(tool, e):
         a["platform"] = e["platform"]
     if "dimension" in p:
         a["dimension"] = e["dimension"] or ("family" if e["family"] else "hook")
+    if name.startswith("motion.") or name == "marketer.where_to_invest":
+        if "format" in p and e["v_format"]:
+            a["format"] = e["v_format"]
+        if "family" in p and e["family"]:
+            a["family"] = e["family"]
+        if "offer" in p and e["v_offer"] and e["dimension"] != "offer":
+            a["offer"] = e["v_offer"]
     if name == "motion.top_performing":
+        if e["v_format"] and not e["metric"]:
+            a["metric"] = "store_roas"
+        if re.search(r"wast|losing|lose money|\bkill\b|\bstop|\bcut|worst|burning", e["ql"]):
+            a["metric"], a["ascending"] = "contribution", True
         if e["dimension"]:
             a["group_by"] = e["dimension"]
-        a["metric"] = e["metric"] or ("contribution" if {"worst", "losing", "lose"} & set(e["words"]) else "store_roas" if {"best", "winning", "top"} & set(e["words"]) else "spend")
+            a["metric"] = a.get("metric") or e["metric"] or "store_roas"
+        a["metric"] = a.get("metric") or e["metric"] or ("contribution" if {"worst", "losing", "lose"} & set(e["words"]) else "store_roas" if {"best", "winning", "top"} & set(e["words"]) else "spend")
     if name == "finaloop.sku_margins":
         a["group_by"] = e["group_by"]
     if name == "finaloop.pnl":
@@ -206,6 +238,14 @@ def rank(question, e):
         score = sum(wt * idf(w) * (2.2 if w in name_t else 1.0 if w in desc_t else 0) for w, wt in q.items())
         if t["writes"] and e["action"]:
             score *= 1.3
+        # a tool that cannot apply something the question named is a weaker answer
+        if e["platform"] and "platform" not in t["parameters"]:
+            score *= 0.6
+        if e["v_format"] and "format" not in t["parameters"]:
+            score *= 0.6
+        for rx, boosts in PHRASES:
+            if t["name"] in boosts and re.search(rx, e["ql"]):
+                score += boosts[t["name"]]
         if score > 0:
             out.append((round(score, 2), t))
     out.sort(key=lambda x: -x[0])
@@ -228,7 +268,12 @@ def _fmt(k, v):
 
 def _rows(result, e, n=3):
     """The few rows of a result that bear on the question, each as 'label: field value, ...'."""
-    rows = next((result[k] for k in LISTS if isinstance(result.get(k), list) and result[k] and isinstance(result[k][0], dict)), None)
+    waste = re.search(r"wast|losing|lose money|\bkill\b|stop|\bcut|pull back|burning|worst", e["ql"])
+    keys = (("pull_back",) if waste else ()) + LISTS
+    rows = next((result[k] for k in keys if isinstance(result.get(k), list) and result[k] and isinstance(result[k][0], dict)), None)
+    if rows and "level" in rows[0] and {"ad", "ads", "creative", "creatives"} & set(e["words"]):
+        rows = [r for r in rows if r["level"] == "ad" or r["level"].startswith("creative")] or rows
+        n = 5
     if not rows:
         return []
     named = [r for r in rows if any(str(r.get(k, "")).lower() in " ".join(e["words"]) and r.get(k) for k in ("group", "key", "sku", "value", "source", "channel", "where"))]
@@ -240,6 +285,9 @@ def _rows(result, e, n=3):
             r = {**r["data"], **{k: v for k, v in r.items() if k != "data"}}
         label = next((r[k] for k in LABELS if r.get(k) not in (None, "")), None)
         label_key = next((k for k in LABELS if r.get(k) not in (None, "")), None)
+        if r.get("why") and "level" in r:
+            lines.append(f"{r['level']} '{_fmt('label', label)}': {r['why']}")
+            continue
         want = ([e["metric"]] if e.get("metric") else []) + list(NUMS)
         parts = []
         for k in want:
@@ -309,7 +357,6 @@ def compose(question, e, done):
     if not ok:
         return "The tools I chose returned errors, so I have no figures to give. The steps are listed below."
     params = {t["name"]: t["parameters"] for t in manifest(agent=True)}
-    ok.sort(key=lambda x: -len(x[1]))  # lead with the call that used the most of what the question named (stable)
     wide = lambda n: " (all platforms)" if e["platform"] and "platform" not in params.get(n, {}) else ""
     first = ok[0]
     scope = [f"last {e['days']} days" if e.get("days") else None, e["platform"], e["family"], e["brand"], e["page"]]
