@@ -309,7 +309,10 @@ def compose(question, e, done):
     first = ok[0]
     scope = [f"last {e['days']} days" if e.get("days") else None, e["platform"], e["family"], e["brand"], e["page"]]
     scope = ", ".join(s for s in scope if s)
-    out = [first[2].get("headline", "Done.") + (f"\n(Scope: {scope}.)" if scope else "")]
+    if e["why"] and first[0] == "finaloop.pnl":  # the P&L was widened to the quarter to compare months
+        out = [f"Over {first[2]['window'][0]} to {first[2]['window'][1]}: " + first[2]["headline"]]
+    else:
+        out = [first[2].get("headline", "Done.") + (f"\n(Scope: {scope}.)" if scope else "")]
     if e["why"]:
         for name, _, res in ok:
             d = _drivers(res) if name == "finaloop.pnl" else []
