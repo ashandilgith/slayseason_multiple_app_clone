@@ -259,3 +259,36 @@ def test_new_tools_tie_out():
     assert t["window"][0] == "2026-11-03" and t["rows"][0]["verdict"] == "no break detected"
     db.x("UPDATE orders SET source='direct', utm_content=NULL WHERE source='meta' AND date>='2026-11-27'")
     assert "likely break" in call("marketer.tracking_check", platform="meta")["rows"][0]["verdict"]
+
+
+def test_import_path_round_trip_reset_and_bad_packet():
+    """Runs last: it replaces the workspace. Export the demo as a packet, import it, and the store totals must survive."""
+    from slay import importer
+    importer.reset_demo()
+    before = db.one("SELECT COUNT(*) n, ROUND(SUM(gross),2) g, ROUND(SUM(discount),2) d FROM orders WHERE channel='shopify'")
+    spend = db.one("SELECT ROUND(SUM(spend),2) v FROM ad_daily")["v"]
+    packet = client.get("/api/workspace/sample-packet.zip").content
+    rep = client.post("/api/workspace/import?name=Round%20Trip", content=packet, headers={"content-type": "application/zip"}).json()
+    assert rep["ok"] and rep["store"] == "Round Trip" and rep["counts"]["orders"] == before["n"]
+    assert rep["shopify_check"]["status"] == "matched" and rep["shopify_check"]["days_matching"] == rep["shopify_check"]["days_checked"] == 90
+    after = db.one("SELECT COUNT(*) n, ROUND(SUM(gross),2) g, ROUND(SUM(discount),2) d FROM orders")
+    assert (after["n"], after["g"], after["d"]) == (before["n"], before["g"], before["d"])
+    tiktok = db.one("SELECT ROUND(SUM(d.spend),2) v FROM ad_daily d JOIN ads a ON a.id=d.ad_id")["v"]
+    assert tiktok < spend  # the packet format has no TikTok file, so that spend is not carried
+    assert client.get("/api/meta").json()["workspace"] == "import"
+    for name, t in registry.TOOLS.items():  # every screen still answers on imported data
+        if not t["writes"]:
+            assert call(name)["headline"], name
+    att = call("marketer.attribution")
+    assert att["headline"].startswith("Unknown per platform") and att["rows"][0]["store_orders"] is None
+    assert "attribution_basis" in call("motion.top_performing")
+    r = ask("Is Meta tracking broken?")
+    assert r["answer"].startswith("Unknown:") and "no ad tags" in r["answer"]
+    assert "platform-reported" in ask("Where should I invest more?")["answer"] or "no ad tags" in ask("Where should I invest more?")["answer"]
+    assert db.one("SELECT COUNT(*) n FROM agent_runs")["n"] >= 1
+    bad = client.post("/api/workspace/import", content=b"not a zip", headers={"content-type": "application/zip"})
+    assert bad.status_code == 422 and "demo store was restored" in bad.json()["detail"]
+    assert client.get("/api/meta").json()["workspace"] == "demo" and db.kv_get("store")["name"] == "Doodle Den"
+    assert db.one("SELECT COUNT(*) n FROM agent_runs")["n"] == 0  # a new workspace starts clean
+    client.post("/api/workspace/import", content=packet, headers={"content-type": "application/zip"})
+    assert client.post("/api/workspace/reset").json()["ok"] and db.kv_get("attribution") == "tagged"

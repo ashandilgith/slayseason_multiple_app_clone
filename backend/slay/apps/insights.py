@@ -72,7 +72,7 @@ def sources():
         r = db.one(sql)
         rows.append({"source": name, "rows": r["n"], "latest": r["d"], "state": "available" if r["n"] else "missing", "kind": kind})
     return {"as_of": t, "rows": rows, "headline": f"{sum(1 for r in rows if r['state'] == 'available')}/{len(rows)} sources available; "
-            "all are invented test data, no live connections"}
+            + ("loaded from an imported packet, no live connections" if (db.kv_get("workspace") or {}).get("source") == "import" else "all are invented test data, no live connections")}
 
 
 @tool("insights.feed", "The ranked insight feed across the whole business: risks and opportunities from finance, "
@@ -135,12 +135,15 @@ def feed(area=None, start=None, end=None):
             add("products", "info", f"{row['sku']} is overstocked", f"{row['days_of_cover']:.0f} days of cover; {money(row['cash_tied_up_over_90d'])} of cash sits in stock beyond 90 days.",
                 "Bundle it or run it as a free-gift offer.", "finaloop.inventory", row["cash_tied_up_over_90d"])
     # paid media
-    at = marketer.attribution(s, e)
-    worst = max(at["rows"][:3], key=lambda x: x["over_claim_pct"] or 0)
-    add("paid_media", "risk", f"{worst['source'].title()} claims {worst['over_claim_pct']}% more purchases than the store saw",
-        f"Platform ROAS {worst['platform_roas']} against store ROAS {worst['store_roas']}. Together, platforms and email claim "
-        f"{at['claims_vs_actual_pct']}% of Shopify revenue; {at['untagged_share_pct']}% arrives untagged.",
-        "Judge budgets on store ROAS and contribution, not platform ROAS.", "marketer.attribution")
+    at = marketer.attribution(start=s, end=e)
+    if at.get("unknown"):
+        add("paid_media", "risk", "Ad platforms' claims cannot be checked against orders", at["headline"], at["advice"], "marketer.attribution")
+    else:
+        worst = max(at["rows"][:3], key=lambda x: x["over_claim_pct"] or 0)
+        add("paid_media", "risk", f"{worst['source'].title()} claims {worst['over_claim_pct']}% more purchases than the store saw",
+            f"Platform ROAS {worst['platform_roas']} against store ROAS {worst['store_roas']}. Together, platforms and email claim "
+            f"{at['claims_vs_actual_pct']}% of Shopify revenue; {at['untagged_share_pct']}% arrives untagged.",
+            "Judge budgets on store ROAS and contribution, not platform ROAS.", "marketer.attribution")
     for sg in marketer.suggestions()["rows"][:3]:
         add("paid_media", "opportunity" if sg["kind"] == "scale_budget" else "risk", sg["title"], sg["why"],
             "Send to approvals." if sg["kind"] != "refresh_creative" else "Brief a replacement.", "marketer.suggestions", sg["impact_14d"])

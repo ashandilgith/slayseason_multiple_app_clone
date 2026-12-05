@@ -469,8 +469,11 @@ def compose(question, e, done):
     caveat = next((r["unknown"] for _, _, r in ok if r.get("unknown") and r["unknown"] != unknown), None)
     if caveat:
         out += ["", "Limit: " + caveat]
+    basis = next((r["attribution_basis"] for _, _, r in ok if r.get("attribution_basis")), None)
+    if basis:
+        out += ["", "Limit: " + basis]
     if step:
         out += ["", "Next step: " + step]
-    if any("roas" in (r.get("headline") or "").lower() for _, _, r in ok):
+    if not basis and any("roas" in (r.get("headline") or "").lower() for _, _, r in ok):
         out += ["", "Store ROAS counts only orders the store saw with the ad's tag; platforms claim more."]
     return "\n".join(out)

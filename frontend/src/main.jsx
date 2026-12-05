@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import "./styles.css";
 import "./slay.css";
 import { Ctx, Drawer, Tabs } from "./ui.jsx";
-import { Agent } from "./pages/Home.jsx";
+import { Agent, Workspace } from "./pages/Home.jsx";
 import Motion from "./pages/Motion.jsx";
 import Finaloop from "./pages/Finaloop.jsx";
 import Foreplay from "./pages/Foreplay.jsx";
@@ -24,7 +24,7 @@ function Intelligence({ go }) {
 }
 function Data() {
   const [t, setT] = useState("Sources");
-  return (<><Tabs tabs={["Sources", "Pixel and heat maps"]} value={t} onChange={setT} />{t === "Sources" ? <Sources /> : <Signal />}</>);
+  return (<><Tabs tabs={["Sources", "Workspace", "Pixel and heat maps"]} value={t} onChange={setT} />{t === "Sources" ? <Sources /> : t === "Workspace" ? <Workspace /> : <Signal />}</>);
 }
 function Reviews() {
   return (<><Marketer only={["Approvals"]} /><h5>Questions asked and the evidence behind each answer</h5><Agent /></>);
@@ -72,7 +72,7 @@ function App() {
       <div className="shell slay">
         <nav>
           <div className="logo"><i>⚡</i>SlaySeason<b>.</b></div>
-          {meta && <div className="ws"><span>{meta.store.name.split(" ").map((w) => w[0]).join("")}</span><div><b>{meta.store.name}</b><small>Invented test workspace</small></div></div>}
+          {meta && <div className="ws"><span>{meta.store.name.split(" ").map((w) => w[0]).join("")}</span><div><b>{meta.store.name}</b><small>{meta.workspace === "import" ? "Imported packet" : "Invented test workspace"}</small></div></div>}
           {NAV.map(([group, items]) => (
             <div key={group} className="group">
               <h6>{group}</h6>

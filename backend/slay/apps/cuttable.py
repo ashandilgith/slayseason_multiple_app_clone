@@ -84,6 +84,8 @@ def plan():
 
 def _compose(family, fmt, hook, angle, offer, kit):
     title = TITLES.get(family, family.title())
+    must = (kit.get("must_say") or []) + ["", ""]
+    kit = dict(kit, must_say=[must[0] or "everything you need", must[1] or "the whole family"])
     primary = (f"{HOOK_LINES[hook]} {ANGLE_LINES[angle]} The {title} comes with {kit['must_say'][0]} and is made "
                f"for {kit['must_say'][1]}. {OFFER_LINES[offer]}").strip()
     ad = {"family": family, "format": fmt, "hook": hook, "angle": angle, "offer": offer,

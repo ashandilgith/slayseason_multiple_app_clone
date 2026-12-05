@@ -8,6 +8,10 @@ from datetime import date, timedelta
 from . import db
 
 TOOLS = {}
+PLATFORM_BASIS_APPS = {"motion", "marketer", "cuttable", "insights", "foreplay"}
+PLATFORM_BASIS_NOTE = ("Orders in this workspace carry no ad tags, so 'store' orders, store ROAS and contribution per ad, campaign or channel use the "
+                       "purchases each platform reports (which over-claim) and the store's average cost ratio. Treat them as upper limits. "
+                       "Store-wide figures (revenue, margins, MER) are unaffected.")
 
 DATE_PARAMS = {
     "start": {"type": "string", "description": "First day, YYYY-MM-DD. Default: 30 days before the last day of data."},
@@ -43,7 +47,12 @@ def call(name, args=None, agent=False):
     if agent and t["owner_only"]:
         raise PermissionError(f"{name} needs the owner; the agent can only prepare it")
     args = {k: v for k, v in (args or {}).items() if k in t["parameters"] and v not in (None, "")}
-    return t["fn"](**args)
+    res = t["fn"](**args)
+    if t["app"] in PLATFORM_BASIS_APPS and isinstance(res, dict) and db.kv_get("attribution") == "platform":
+        res["attribution_basis"] = PLATFORM_BASIS_NOTE
+        if res.get("headline") and "ROAS" in res["headline"] or "contribution" in str(res.get("headline", "")).lower():
+            res["headline"] += " [Per-ad figures are platform-reported: these orders carry no ad tags.]"
+    return res
 
 
 def today():
