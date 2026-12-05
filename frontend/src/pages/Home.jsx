@@ -29,7 +29,7 @@ export function Agent({ compact }) {
         <div className="tags">{ASK.map((a) => <button key={a} className="chip" onClick={() => ask(a)}>{a}</button>)}</div>
       </Card>
       {runs.map((r, i) => (
-        <Card key={r.id ?? i} title={r.question} right={<Tag tone={r.mode === "offline" ? "warn" : "good"}>{r.mode === "offline" ? "no AI model connected" : r.mode}</Tag>}>
+        <Card key={r.id ?? i} title={r.question} right={<Tag tone={r.mode === "simulated" ? "warn" : "good"}>{r.mode === "simulated" ? "simulated model" : r.mode}</Tag>}>
           <pre className="answer">{r.answer}</pre>
           <details open={!compact}><summary>{r.trace.length} tool calls the agent chose</summary>
             <Table cols={[{ k: "tool", f: "label" }, { k: "args", f: (a) => <code>{JSON.stringify(a)}</code> }, { k: "headline", label: "Result", f: "label" }]} rows={r.trace} />

@@ -36,6 +36,14 @@ Shopify pixel + theme script ──► /api/signal/collect ──┐
 5. **The same join everywhere:** ad name = `utm_content` = pixel tag. That is what lets creative, margin and landing
    behaviour sit in one row.
 
+## The simulated model
+
+Until a key is connected, `sim.py` plays the model's part in the same loop: `understand()` extracts what the
+question names, `rank()` scores every tool against the question (rarer words count more), `plan()` picks up to three
+and fills their arguments, `followups()` reads the results and adds up to two more calls, `compose()` writes the
+answer from the results only. Its vocabulary is a fixed synonym list, so it is the one hard-coded part of the
+stack and exists to be deleted: a real model replaces all five functions.
+
 ## What "agentic" means here, and what it does not yet
 
 The loop removes hard-coded routing. It does not yet have: memory across questions, scheduled runs (the weekly

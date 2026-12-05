@@ -44,7 +44,7 @@ function App() {
           <div className="logo">SlaySeason</div>
           {NAV.map(([k, label]) => <a key={k} href={`#/${k}`} className={k === cur[0] ? "on" : ""}>{label}</a>)}
           <div className="navfoot">
-            {meta && <><b>{meta.store.name}</b><span>Invented demo store</span><span>Data to {meta.today}</span><span>Agent: {meta.agent_mode === "offline" ? "no model connected" : meta.agent_mode}</span></>}
+            {meta && <><b>{meta.store.name}</b><span>Invented demo store</span><span>Data to {meta.today}</span><span>Agent: {meta.agent_mode === "simulated" ? "simulated model" : meta.agent_mode}</span></>}
           </div>
         </nav>
         <main>

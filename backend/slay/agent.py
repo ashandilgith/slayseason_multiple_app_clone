@@ -7,7 +7,7 @@ result, and anything that would change an ad platform only ever lands in the app
 
 Model access is off unless a key is set in the server environment:
   ANTHROPIC_API_KEY (+ SLAY_LLM_MODEL)   or   OPENAI_API_KEY + SLAY_LLM_MODEL (+ OPENAI_BASE_URL)
-Without a key the loop still runs with a keyword-overlap planner so the product can be shown; that mode is labelled.
+Without a key the loop runs on the simulated model in sim.py (no network call); that mode is labelled "simulated".
 """
 import json
 import os
@@ -105,25 +105,13 @@ def _openai(question, trace):
     return "I ran out of steps before finishing. The steps so far are listed below."
 
 
-def _offline(question, trace):
-    """No model: rank read-only tools by word overlap with the question and report their headlines."""
-    words = set(re.findall(r"[a-z]{3,}", question.lower()))
-    stem = lambda w: w[:-1] if w.endswith("s") else w
-    words = {stem(w) for w in words}
-    scored = []
-    for t in manifest(agent=True):
-        if t["writes"]:
-            continue
-        text = {stem(w) for w in re.findall(r"[a-z]{3,}", (t["name"] + " " + t["description"]).lower())}
-        name = {stem(w) for w in re.findall(r"[a-z]{3,}", t["name"].lower())}
-        score = len(words & text) + 2 * len(words & name)
-        if score:
-            scored.append((score, t["name"]))
-    scored.sort(reverse=True)
-    picks = [n for _, n in scored[:3]] or ["marketer.weekly_recap"]
-    lines = [f"- {n}: {_run_tool(n, {}, trace).get('headline', 'no headline')}" for n in picks]
-    return ("No AI model is connected, so this is a keyword match over the tools, not a reasoned answer.\n"
-            + "\n".join(lines))
+def _simulated(question, trace):
+    """No cloud model: the built-in simulated model plans, calls tools, follows up and writes the answer."""
+    from . import sim
+    e = sim.understand(question)
+    done = [(n, a, _run_tool(n, a, trace)) for n, a in sim.plan(question, e)]
+    done += [(n, a, _run_tool(n, a, trace)) for n, a in sim.followups(done, e)]
+    return sim.compose(question, e, done)
 
 
 def mode():
@@ -131,15 +119,15 @@ def mode():
         return "anthropic"
     if os.environ.get("OPENAI_API_KEY") and os.environ.get("SLAY_LLM_MODEL"):
         return "openai"
-    return "offline"
+    return "simulated"
 
 
 def ask(question):
     trace, m = [], mode()
     try:
-        answer = {"anthropic": _anthropic, "openai": _openai, "offline": _offline}[m](question, trace)
+        answer = {"anthropic": _anthropic, "openai": _openai, "simulated": _simulated}[m](question, trace)
     except httpx.HTTPError as ex:
-        answer, m = f"The model call failed ({type(ex).__name__}). Falling back.\n" + _offline(question, trace), "offline"
+        answer, m = f"The model call failed ({type(ex).__name__}); the simulated model answered instead.\n\n" + _simulated(question, trace), "simulated"
     rid = db.x("INSERT INTO agent_runs(created,question,mode,answer,trace) VALUES(?,?,?,?,?)",
                (today().isoformat(), question, m, answer, json.dumps(trace)))
     return {"id": rid, "mode": m, "answer": answer, "trace": trace, "tools_available": len(manifest(agent=True))}

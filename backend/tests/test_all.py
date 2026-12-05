@@ -79,16 +79,55 @@ def test_research_to_production_flow_and_owner_gate():
     assert call("marketer.actions", status="pending")["rows"][0]["kind"] == "publish_ads"
 
 
-def test_agent_cannot_call_owner_tools_and_offline_mode_is_labelled():
+def ask(q):
+    return client.post("/api/agent", json={"question": q}).json()
+
+
+def tools_of(r):
+    return [s["tool"] for s in r["trace"]]
+
+
+def test_agent_cannot_call_owner_tools():
     assert all(not t["owner_only"] for t in registry.manifest(agent=True))
     try:
         registry.call("marketer.action_decide", {"action_id": 1}, agent=True)
         assert False
     except PermissionError:
         pass
-    r = client.post("/api/agent", json={"question": "Which products make the most margin?"}).json()
-    assert r["mode"] == "offline" and "No AI model" in r["answer"]
-    assert any(s["tool"] == "finaloop.sku_margins" for s in r["trace"])
+
+
+def test_simulated_model_answers_what_was_asked():
+    r = ask("Which sizes make the most money after ad spend?")
+    assert r["mode"] == "simulated" and r["trace"][0] == {"tool": "finaloop.sku_margins", "args": {"group_by": "variant"}, "headline": r["trace"][0]["headline"], "ok": True}
+    r = ask("Is Google over-claiming in the last 14 days?")
+    step = next(s for s in r["trace"] if s["tool"] == "marketer.attribution")
+    assert step["args"]["start"] == "2026-11-17" and "google" in r["answer"].lower()
+    r = ask("Which hooks are working on TikTok and what should we make next?")
+    assert "motion.comparative" in tools_of(r) and "motion.what_to_make_next" in tools_of(r)
+    assert next(s for s in r["trace"] if s["tool"] == "motion.comparative")["args"] == {"platform": "tiktok", "dimension": "hook"}
+    assert "Next step:" in r["answer"]
+    r = ask("Where do visitors click on the bundle page?")
+    assert next(s for s in r["trace"] if s["tool"] == "signal.heatmap")["args"]["page"] == "/pages/bundle"
+    r = ask("What is Tiny Monet running?")
+    assert any(s["tool"] == "foreplay.spyder" and s["args"] == {"brand_id": 2} for s in r["trace"])
+    assert "foreplay.spyder" in tools_of(ask("What are competitors running that we are not?")) or "foreplay.lens" in tools_of(ask("What are competitors running that we are not?"))
+
+
+def test_simulated_model_numbers_come_from_tool_results_and_unknowns_are_admitted():
+    r = ask("How is stock looking, anything to reorder?")
+    assert "finaloop.inventory" in tools_of(r)
+    inv = call("finaloop.inventory")
+    assert inv["headline"] in r["answer"]
+    r = ask("What is the weather in Manila?")
+    assert r["trace"] == [] and "could not match" in r["answer"]
+
+
+def test_simulated_model_only_prepares_when_asked_to():
+    n = db.one("SELECT COUNT(*) n FROM briefs")["n"]
+    ask("Which briefs do we have?")
+    assert db.one("SELECT COUNT(*) n FROM briefs")["n"] == n
+    r = ask("Create a brief for the unicorn kit")
+    assert tools_of(r)[0] == "foreplay.brief_create" and db.one("SELECT COUNT(*) n FROM briefs")["n"] == n + 1
 
 
 def test_pixel_collects_with_key_only_and_share_link_can_be_revoked():
@@ -110,3 +149,8 @@ def test_heatmap_grid_counts_match_clicks():
     h = call("signal.heatmap", page="/pages/bundle")
     assert sum(g["n"] for g in h["grid"]) == sum(e["clicks"] for e in h["elements"]) > 0
     assert h["scroll"][0]["reached_pct"] >= h["scroll"][-1]["reached_pct"]
+
+
+def test_simulated_model_explains_a_margin_change_from_the_monthly_pnl():
+    r = ask("Why did contribution margin fall this month?")
+    assert "finaloop.pnl" in tools_of(r) and "Biggest movers:" in r["answer"] and "pts)" in r["answer"]

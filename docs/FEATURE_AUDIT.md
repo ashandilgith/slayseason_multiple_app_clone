@@ -18,7 +18,7 @@ missing), **Not built**.
 | Leaderboard | Built | `motion.leaderboard`, hit rate by who made the ad |
 | Snapshots / shareable reports with figures hidden | Built | `motion.snapshot_create`, view-only link |
 | Insight: what to make next | Built | `motion.what_to_make_next` |
-| AI tasks and agent chat | Partial | Covered by the one agent; untested against a live model |
+| AI tasks and agent chat | Partial | Covered by the one agent on a simulated model; untested against a live model |
 | Real thumbnails and video playback | Not built | No assets on the invented store |
 | TikTok, LinkedIn, YouTube connectors; Slack | Not built | Data model holds Meta, Google, TikTok rows |
 | Beyond Motion | Built | Store ROAS and contribution after product costs on every creative |
@@ -79,7 +79,7 @@ missing), **Not built**.
 | Suggestions with data behind them | Built | `marketer.suggestions`, inside owner rules |
 | Approvals before anything changes | Built | `marketer.actions`, `marketer.action_decide` |
 | Launch and manage campaigns, automatic budget allocation | Not built | Deliberately read-only on platforms |
-| AI agent you can talk to | Partial | The one agent; untested on a live model |
+| AI agent you can talk to | Partial | The one agent on a simulated model; untested on a live model |
 | Weekly recap | Built | `marketer.weekly_recap` |
 | Ad creative generation (their Ember), financing | Not built here | Creative covered by Production |
 | Slack, Snapchat, Microsoft, LinkedIn connectors | Not built | |
