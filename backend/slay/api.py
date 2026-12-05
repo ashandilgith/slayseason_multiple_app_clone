@@ -90,10 +90,10 @@ def tools():
 
 @app.post("/api/tools/{name}")
 def run_tool(name: str, args: dict = Body(default={})):
+    if name not in registry.TOOLS:
+        raise HTTPException(404, "Unknown tool")
     try:
         return registry.call(name, args)
-    except KeyError:
-        raise HTTPException(404, "Unknown tool")
     except TypeError as ex:
         raise HTTPException(422, f"Bad arguments: {ex}")
 
