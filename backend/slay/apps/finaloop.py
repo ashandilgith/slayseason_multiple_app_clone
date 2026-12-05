@@ -265,10 +265,10 @@ def categorise(txn_id, category):
 
 @tool("finaloop.dashboard", "Founder finance dashboard: this period against the previous one for net revenue, "
       "gross margin, contribution margin, operating profit, cash, inventory value, plus a daily revenue and "
-      "contribution series.", dates=True)
-def dashboard(start=None, end=None):
+      "contribution series.", dates=True, compare=True)
+def dashboard(start=None, end=None, compare_start=None, compare_end=None):
     s, e = window(start, end)
-    ps, pe = prev_window(s, e)
+    ps, pe = prev_window(s, e, compare_start, compare_end)
     cur, prev = _pnl(s, e), _pnl(ps, pe)
     keys = ("net_revenue", "gross_profit", "gross_margin_pct", "contribution_margin", "contribution_margin_pct",
             "operating_profit", "orders")

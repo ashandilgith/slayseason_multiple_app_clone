@@ -1,7 +1,53 @@
 import { useEffect, useState } from "react";
-import { Btn, Card, Headline, Kpis, Loader, Table, Tag, f, useTool } from "../ui.jsx";
+import { Btn, Card, Copy, Headline, Kpis, Loader, Table, Tag, f, useTool } from "../ui.jsx";
 
 const ASK = ["Which product is working?", "Which sizes drive the highest margins?", "What static images work?", "What copy is working?", "Which discounts work?", "Where should I invest more?", "Where am I wasting money?", "Is Google reporting accurate?"];
+
+/** Bring your own model: copy the request into any frontier model, paste its reply back. No API key. */
+function StandIn({ onDone }) {
+  const [q, setQ] = useState("");
+  const [writer, setWriter] = useState(false);
+  const [model, setModel] = useState("");
+  const [pkt, setPkt] = useState(null);
+  const [reply, setReply] = useState("");
+  const [err, setErr] = useState("");
+  const post = async (url, body) => {
+    setErr("");
+    const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const d = await r.json();
+    if (!r.ok) { setErr(d.detail || "Failed"); return null; }
+    return d;
+  };
+  const start = async () => { const d = await post("/api/agent/standin/start", { question: q, writer_only: writer }); if (d) { setPkt(d); setReply(""); } };
+  const next = async () => {
+    const d = await post("/api/agent/standin/continue", { run_id: pkt.run_id, reply, model: model || "stand-in" });
+    if (!d) return;
+    if (d.done) { onDone({ ...d, question: q }); setPkt(null); setQ(""); setReply(""); } else { setPkt(d); setReply(""); }
+  };
+  return (
+    <Card title="Use your own model instead (no API key)">
+      <p className="muted">SlaySeason writes out exactly what it would send to a model. Paste that into any frontier model, paste the model's reply back, and repeat until it answers. Every figure in the final answer is checked against the tool results.</p>
+      {!pkt ? (
+        <>
+          <div className="ask"><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Question for the stand-in model" aria-label="Stand-in question" /><Btn kind="primary" disabled={!q.trim()} onClick={start}>Create request</Btn></div>
+          <div className="filters">
+            <label className="check"><input type="checkbox" checked={writer} onChange={(e) => setWriter(e.target.checked)} /> Writer only: SlaySeason picks and runs the tools, the model just writes the answer</label>
+            <label className="select"><span>Model name (for the record)</span><input value={model} onChange={(e) => setModel(e.target.value)} placeholder="e.g. Fable, Astra6" /></label>
+          </div>
+        </>
+      ) : (
+        <>
+          <p className="copy"><b>Step {pkt.step}.</b> Copy this into your model: <Copy text={pkt.paste_this} label={`Copy request (${Math.round(pkt.paste_this.length / 1000)}k characters)`} /> <Copy text={JSON.stringify(pkt.api_payload)} label="Copy as API payload" /></p>
+          <pre>{pkt.paste_this.slice(0, 1200)}{pkt.paste_this.length > 1200 ? "\n…" : ""}</pre>
+          {pkt.trace.length > 0 && <Table cols={[{ k: "tool", f: "label" }, { k: "args", f: (a) => <code>{JSON.stringify(a)}</code> }, { k: "headline", label: "Result", f: "label" }]} rows={pkt.trace} />}
+          <textarea rows={6} value={reply} onChange={(e) => setReply(e.target.value)} placeholder="Paste the model's reply here" aria-label="Model reply" />
+          <div className="filters"><Btn kind="primary" disabled={!reply.trim()} onClick={next}>Submit reply</Btn><Btn onClick={() => setPkt(null)}>Cancel</Btn></div>
+        </>
+      )}
+      {err && <div className="note bad">{err}</div>}
+    </Card>
+  );
+}
 
 export function Agent({ compact }) {
   const [q, setQ] = useState("");
@@ -28,8 +74,9 @@ export function Agent({ compact }) {
         </form>
         <div className="tags">{ASK.map((a) => <button key={a} className="chip" onClick={() => ask(a)}>{a}</button>)}</div>
       </Card>
+      {!compact && <StandIn onDone={(r) => setRuns((old) => [r, ...old])} />}
       {runs.map((r, i) => (
-        <Card key={r.id ?? i} title={r.question} right={<Tag tone={r.mode === "simulated" ? "warn" : "good"}>{r.mode === "simulated" ? "simulated model" : r.mode}</Tag>}>
+        <Card key={r.id ?? i} title={r.question} right={<><Tag tone={r.mode === "simulated" ? "warn" : "good"}>{r.mode === "simulated" ? "simulated model" : r.mode}</Tag>{r.number_check && <Tag tone={r.number_check.not_found_in_tool_results.length ? "bad" : "good"}>{r.number_check.not_found_in_tool_results.length ? `${r.number_check.not_found_in_tool_results.length} figures not in tool results` : "numbers checked"}</Tag>}</>}>
           <pre className="answer">{r.answer}</pre>
           <details open={!compact}><summary>{r.trace.length} tool calls the agent chose</summary>
             <Table cols={[{ k: "tool", f: "label" }, { k: "args", f: (a) => <code>{JSON.stringify(a)}</code> }, { k: "headline", label: "Result", f: "label" }]} rows={r.trace} />

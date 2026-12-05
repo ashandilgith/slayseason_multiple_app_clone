@@ -12,6 +12,8 @@ Without a key the loop runs on the simulated model in sim.py (no network call); 
 import json
 import os
 import re
+import secrets
+import threading
 
 import httpx
 
@@ -51,11 +53,15 @@ def _clip(result, n=6000):
     return s[:n] + ("...(truncated)" if len(s) > n else "")
 
 
+RESULTS = {}  # per-thread: tool results of the run in progress, for the number check and the files-used list
+
+
 def _run_tool(name, args, trace):
     name = name.replace("__", ".")
     try:
         res = call(name, args, agent=True)
         trace.append({"tool": name, "args": args, "headline": res.get("headline"), "ok": True})
+        RESULTS.setdefault(threading.get_ident(), []).append(res)
         return res
     except Exception as ex:  # the model sees the error and can recover
         trace.append({"tool": name, "args": args, "headline": f"error: {ex}", "ok": False})
@@ -122,12 +128,132 @@ def mode():
     return "simulated"
 
 
+def check_numbers(answer, results):
+    """Every figure in an answer should appear in a tool result. Returns the ones that do not (they may be the model's own
+    arithmetic, or invented). Dates, list numbering and counts up to 12 are ignored."""
+    blob = json.dumps(results, default=str)
+    have = set()
+    for m in re.findall(r"-?\d[\d,]*\.?\d*", blob):
+        try:
+            have.add(round(abs(float(m.replace(",", ""))), 4))
+        except ValueError:
+            pass
+    text = re.sub(r"\b20\d\d-\d\d(-\d\d)?\b", " ", answer)
+    text = re.sub(r"(?m)^\s*\d+[.)]\s", " ", text)
+    found, missing = 0, []
+    for m in re.findall(r"(?<![\w.])-?\$?\d[\d,]*\.?\d*", text):
+        m = m.rstrip(".,")
+        raw = m.replace("$", "").replace(",", "")
+        try:
+            v = abs(float(raw))
+        except ValueError:
+            continue
+        if v <= 12 and float(v).is_integer():
+            continue
+        dec = len(raw.split(".")[1]) if "." in raw else 0
+        ok = any(round(h, dec) == round(v, dec) for h in have) or any(abs(h - v) <= 0.5 for h in have if dec == 0 and abs(h) >= 100)
+        found += 1
+        if not ok and m not in missing:
+            missing.append(m)
+    return {"figures_checked": found, "not_found_in_tool_results": missing[:20]}
+
+
+def _finish(question, mode_, answer, trace, results):
+    """Shared end of every run: number check, files-and-fields list, save."""
+    check = check_numbers(answer, results) if mode_ != "simulated" else None
+    seen, lines = set(), []
+    for r in results:
+        for src in (r.get("sources") or []) if isinstance(r, dict) else []:
+            key = (src["file"], src["fields"])
+            if key not in seen:
+                seen.add(key)
+                lines.append(f"- {src['file']}: {src['fields']}")
+    if lines:
+        answer += "\n\nFiles and fields used:\n" + "\n".join(lines)
+    if check is not None:
+        answer += ("\n\nNumber check: all " + str(check["figures_checked"]) + " figures appear in the tool results." if not check["not_found_in_tool_results"]
+                   else "\n\nNumber check: these figures are NOT in the tool results (the model's own arithmetic, or invented): "
+                        + ", ".join(check["not_found_in_tool_results"]))
+    rid = db.x("INSERT INTO agent_runs(created,question,mode,answer,trace) VALUES(?,?,?,?,?)",
+               (today().isoformat(), question, mode_, answer, json.dumps(trace)))
+    return {"id": rid, "mode": mode_, "answer": answer, "trace": trace, "number_check": check, "tools_available": len(manifest(agent=True))}
+
+
+# ---- stand-in model: a frontier model in a chat window plays the model, by copy and paste, with no API key -------------
+STANDIN_RULES = """Reply with exactly one JSON object and nothing else.
+To call tools (at most 4 per step): {"tool_calls": [{"name": "<tool name>", "arguments": {...}}]}
+When you can answer the owner:      {"answer": "<plain-language answer: the answer first, then the evidence as short bullets, then one next step>"}
+Use tool names exactly as listed. Pass dates as YYYY-MM-DD. Do not state any number that is not in a tool result below."""
+
+
+def _packet(state):
+    tools = [{"name": t["name"], "description": t["description"], "parameters": t["parameters"]} for t in manifest(agent=True)]
+    payload = {"model": "<your model>", "messages": [{"role": "system", "content": _system() + "\n\n" + STANDIN_RULES},
+                                                      {"role": "user", "content": state["question"]}] + state["messages"],
+               "tools_available": tools}
+    text = ("SLAYSEASON STAND-IN REQUEST  run " + state["id"] + "  step " + str(state["step"]) + "\n"
+            "You are standing in for the model inside SlaySeason. Everything the real API call would carry is below.\n\n"
+            "=== SYSTEM ===\n" + _system() + "\n\n=== HOW TO REPLY ===\n" + STANDIN_RULES + "\n\n"
+            + ("=== TOOLS ===\n" + json.dumps(tools) + "\n\n" if not state["writer_only"] else "")
+            + "=== OWNER'S QUESTION ===\n" + state["question"] + "\n\n=== TOOL RESULTS SO FAR ===\n"
+            + ("\n".join(m["content"] for m in state["messages"]) or "(none yet)")
+            + ("\n\nThe tools have already been run for you. Write the answer now: reply {\"answer\": \"...\"}." if state["writer_only"] else ""))
+    return {"run_id": state["id"], "step": state["step"], "done": False, "paste_this": text, "api_payload": payload, "trace": state["trace"]}
+
+
+def standin_start(question, writer_only=False):
+    """Begin a run where a person pastes the request into their own model. writer_only: SlaySeason picks and runs the
+    tools itself (simulated planner) and the outside model only writes the answer."""
+    state = {"id": secrets.token_hex(6), "question": question, "messages": [], "trace": [], "results": [], "step": 1, "writer_only": bool(writer_only)}
+    if writer_only:
+        from . import sim
+        e = sim.understand(question)
+        RESULTS[threading.get_ident()] = []
+        done = [(n, a, _run_tool(n, a, state["trace"])) for n, a in sim.plan(question, e)]
+        done += [(n, a, _run_tool(n, a, state["trace"])) for n, a in sim.followups(done, e)]
+        for n, a, r in done:
+            state["results"].append(r)
+            state["messages"].append({"role": "tool", "content": f"[{n} {json.dumps(a)}] " + _clip(r)})
+        if not done:
+            state["messages"].append({"role": "tool", "content": "[no tool matched the question; say plainly what cannot be answered]"})
+    db.kv_set("standin:" + state["id"], state)
+    return _packet(state)
+
+
+def standin_continue(run_id, reply, model_name="stand-in"):
+    state = db.kv_get("standin:" + str(run_id))
+    if not state:
+        raise KeyError("No stand-in run with that id; it may have been cleared by an import or reset")
+    text = re.sub(r"^```(?:json)?|```$", "", reply.strip(), flags=re.M).strip()
+    obj = None
+    try:
+        obj = json.loads(text[text.index("{"): text.rindex("}") + 1])
+    except ValueError:
+        pass
+    calls = (obj or {}).get("tool_calls") if isinstance(obj, dict) else None
+    if calls and not state["writer_only"] and state["step"] < MAX_STEPS:
+        RESULTS[threading.get_ident()] = []
+        for c in calls[:4]:
+            name, args = str(c.get("name", "")), c.get("arguments") or {}
+            res = _run_tool(name, args, state["trace"])
+            state["results"].append(res)
+            state["messages"].append({"role": "tool", "content": f"[{name} {json.dumps(args)}] " + _clip(res)})
+        state["step"] += 1
+        db.kv_set("standin:" + state["id"], state)
+        return _packet(state)
+    answer = (obj or {}).get("answer") if isinstance(obj, dict) and (obj or {}).get("answer") else reply.strip()
+    out = _finish(state["question"], f"stand-in ({str(model_name)[:40]})", str(answer), state["trace"], state["results"])
+    db.x("DELETE FROM kv WHERE key=?", ("standin:" + state["id"],))
+    return dict(out, done=True, run_id=state["id"])
+
+
 def ask(question):
     trace, m = [], mode()
+    RESULTS[threading.get_ident()] = []
     try:
         answer = {"anthropic": _anthropic, "openai": _openai, "simulated": _simulated}[m](question, trace)
     except httpx.HTTPError as ex:
+        RESULTS[threading.get_ident()] = []
+        trace.clear()
         answer, m = f"The model call failed ({type(ex).__name__}); the simulated model answered instead.\n\n" + _simulated(question, trace), "simulated"
-    rid = db.x("INSERT INTO agent_runs(created,question,mode,answer,trace) VALUES(?,?,?,?,?)",
-               (today().isoformat(), question, m, answer, json.dumps(trace)))
-    return {"id": rid, "mode": m, "answer": answer, "trace": trace, "tools_available": len(manifest(agent=True))}
+    return _finish(question, m, answer, trace, RESULTS.pop(threading.get_ident(), []))

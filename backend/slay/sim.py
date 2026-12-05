@@ -64,7 +64,7 @@ PHRASES = [
     (r"which products?|what products?|best.?sell|product.*work", {"finaloop.sku_margins": 9}),
     (r"going on with|how is|how are|what about", {"marketer.campaigns": 4, "marketer.anomalies": 3}),
     (r"best (ad|creative|performer)|top (ad|creative)|individual ad", {"motion.top_performing": 9}),
-    (r"improv|(getting|got|get) (better|worse)|deteriorat|\bworse\b|declin|worsen|going (up|down)|trend|what changed|falling|dropping|slipping", {"marketer.movers": 16}),
+    (r"compar|\bvs\b|versus|month.?(to|on|over).?month|against (last|the previous)|improv|(getting|got|get) (better|worse)|deteriorat|\bworse\b|declin|worsen|going (up|down)|trend|what changed|falling|dropping|slipping", {"marketer.movers": 16}),
     (r"new (vs|versus|or|and|against) (returning|repeat|existing)|returning customers?|repeat (customers?|buyers?|purchase)|new customers?|first.?time buyers?|retention", {"marketer.customers": 16}),
     (r"tracking|\butm\b|untagged|pixel (broke|broken|down|issue)|tag(s|ging)? (broke|broken|missing)|under.?report|stopped (reporting|tracking)|missing (orders|conversions)", {"marketer.tracking_check": 16, "marketer.attribution": 8}),
     (r"incremental|would have (bought|purchased|happened|converted) anyway|cannibal|holdout|lift test|truly (driving|adding)|really (driving|adding)", {"marketer.incrementality": 18}),
@@ -136,24 +136,37 @@ def understand(question):
         e["days"] = int(m.group(1)) * {"day": 1, "week": 7, "month": 30}[m.group(2)]
     elif re.search(r"this week|last week|past week|weekly", ql):
         e["days"] = 7
-    elif re.search(r"this month|last month|past month", ql):
+    elif re.search(r"past month", ql):
         e["days"] = 30
     elif re.search(r"quarter|all time|overall", ql):
         e["days"] = 90
     # exact dates the question names win over a rolling window
+    import calendar
+    t = today()
+
+    def month_span(m, clip=True):
+        y = t.year if m <= t.month else t.year - 1
+        last = f"{y}-{m:02d}-{calendar.monthrange(y, m)[1]:02d}"
+        return f"{y}-{m:02d}-01", (min(last, t.isoformat()) if clip else last)
     iso = re.findall(r"\b(20\d\d-\d\d-\d\d)\b", ql)
-    months = [w for w in words if w in MONTHS]
+    months = list(dict.fromkeys(w for w in words if w in MONTHS))
     if len(iso) >= 2:
         e["start"], e["end"] = sorted(iso)[0], sorted(iso)[-1]
     elif len(iso) == 1:
         e["start"] = e["end"] = iso[0]
     elif months:
-        import calendar
-        t = today()
-        m = MONTHS[months[0]]
-        y = t.year if m <= t.month else t.year - 1
-        e["start"] = f"{y}-{m:02d}-01"
-        e["end"] = min(f"{y}-{m:02d}-{calendar.monthrange(y, m)[1]:02d}", t.isoformat())
+        spans = sorted(month_span(MONTHS[m]) for m in months[:2])
+        e["start"], e["end"] = spans[-1]  # the later month is the period asked about
+        if len(spans) == 2:
+            e["compare_start"], e["compare_end"] = spans[0]  # the earlier month is what it is compared with
+        e.pop("days", None)
+    elif re.search(r"\blast month\b|previous month|month before", ql) and not re.search(r"this month", ql):
+        first = t.replace(day=1)
+        pe = first - __import__("datetime").timedelta(days=1)
+        e["start"], e["end"] = pe.replace(day=1).isoformat(), pe.isoformat()
+        e.pop("days", None)
+    elif re.search(r"\bthis month\b|month to date|\bmtd\b", ql):
+        e["start"], e["end"] = t.replace(day=1).isoformat(), t.isoformat()
         e.pop("days", None)
     e["platform"] = next((PLATFORMS[w] for w in words if w in PLATFORMS), None)
     e["dimension"] = next((DIMS[w] for w in words if w in DIMS), None)
@@ -187,6 +200,8 @@ def _args(tool, e):
     p, a, name = tool["parameters"], {}, tool["name"]
     if "start" in p and e.get("start"):
         a["start"], a["end"] = e["start"], e["end"]
+        if "compare_start" in p and e.get("compare_start"):
+            a["compare_start"], a["compare_end"] = e["compare_start"], e["compare_end"]
     elif "start" in p and e.get("days"):
         from datetime import timedelta
         a["start"] = (today() - timedelta(days=e["days"] - 1)).isoformat()
@@ -434,7 +449,7 @@ def compose(question, e, done):
                 out += ["", d[0]] + [f"    · {x}" for x in d[1:]]
     if unknown and not out[0].startswith(unknown[:40]):
         out = [unknown, ""] + out
-    win = lambda r: f" [{r['window'][0]} to {r['window'][1]}]" if r.get("window") else ""
+    win = lambda r: (f" [{r['window'][0]} to {r['window'][1]}" + (f", compared with {r['previous_window'][0]} to {r['previous_window'][1]}" if r.get("previous_window") else "") + "]") if r.get("window") else ""
     out += ["", "Evidence:"]
     for name, args, res in ok:
         rows = _rows(res, e)
@@ -445,6 +460,8 @@ def compose(question, e, done):
         else:
             out.append(f"- From {name}{win(res)}:")
         out += [f"    · {ln}" for ln in rows]
+    if out[-1] == "Evidence:":
+        out = out[:-2]
     step = None
     for name, _, res in ok:
         if name == "marketer.suggestions" and res.get("rows"):

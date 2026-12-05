@@ -106,6 +106,22 @@ def ask(body: dict = Body(...)):
     return agent.ask(q[:2000])
 
 
+@app.post("/api/agent/standin/start")
+def standin_start(body: dict = Body(...)):
+    q = str(body.get("question", "")).strip()
+    if not q:
+        raise HTTPException(422, "Ask a question")
+    return agent.standin_start(q[:2000], bool(body.get("writer_only")))
+
+
+@app.post("/api/agent/standin/continue")
+def standin_continue(body: dict = Body(...)):
+    try:
+        return agent.standin_continue(body.get("run_id"), str(body.get("reply", ""))[:60000], body.get("model") or "stand-in")
+    except KeyError as ex:
+        raise HTTPException(404, str(ex).strip("'"))
+
+
 @app.get("/api/agent/runs")
 def runs():
     rows = db.q("SELECT * FROM agent_runs ORDER BY id DESC LIMIT 20")

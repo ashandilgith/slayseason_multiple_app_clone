@@ -31,7 +31,7 @@ Sign-in, billing, team seats and onboarding screens are left out on purpose in t
   for Anthropic and OpenAI-style tool calling is written but **has not been run against a live model**; setting a
   key switches to it.
 - Production composes copy, storyboards, sizes and UTMs. It does **not** render finished images or video.
-- Checked: 21 backend tests, a production frontend build, and every screen and tab opened in a headless browser with
+- Checked: 24 backend tests, a production frontend build, and every screen and tab opened in a headless browser with
   no console errors; the pixel recorded a real page view and click from the demo page.
 
 See `docs/FEATURE_AUDIT.md` for the feature-by-feature comparison and `docs/ARCHITECTURE.md` for how it fits together.
@@ -47,6 +47,19 @@ python -m pytest -q tests                                # from backend/
 
 The database is created and seeded on first start (`backend/var/slay.db`; delete it to reseed).
 For frontend work: `npm run dev` in `frontend/` (proxies `/api` to port 8000).
+
+### Three ways to give Jarvis a model
+
+1. **Simulated (default, no key):** word matching over the tools. Labelled "simulated model".
+2. **Stand-in (no key):** on the Agent screen, "Use your own model instead". SlaySeason writes out exactly what the
+   API call would carry (system rules, tool list, question, tool results so far). Paste it into any frontier model,
+   paste the reply back, repeat until it answers. "Writer only" has SlaySeason pick and run the tools and the model
+   just write. The same thing over HTTP: `POST /api/agent/standin/start` and `/continue`. Saved as
+   "stand-in (model name)".
+3. **API key:** Anthropic, or OpenAI and anything OpenAI-compatible, set as below.
+
+For 2 and 3, every figure in the final answer is checked against the tool results and any that are missing are
+listed under the answer. On an imported workspace every answer also lists the files and fields it used.
 
 ### Connect a real model (optional; replaces the simulated one)
 

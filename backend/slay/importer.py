@@ -115,6 +115,7 @@ def reset_demo():
     seed.run()
     db.kv_set("attribution", "tagged")
     db.kv_set("workspace", {"source": "demo", "name": "Doodle Den"})
+    db.kv_set("customer_history", {"basis": "flag"})
     return {"ok": True, "store": db.kv_get("store"), "today": db.kv_get("today")}
 
 
@@ -328,6 +329,7 @@ def import_packet(source, name=None):
     db.kv_set("opening", {"cash": 0, "loan": 0, "date": first_day})
     db.kv_set("today", last_day)
     db.kv_set("attribution", "platform")
+    db.kv_set("customer_history", {"basis": "packet", "from": first_day, "has_ids": any(o.get("Customer ID") or o.get("Email") for o in orders.values())})
 
     # ---- check against Shopify's own daily report ------------------------------------------------------------------
     check = {"status": "not run: no shopify_sales_over_time.csv in the packet"}
