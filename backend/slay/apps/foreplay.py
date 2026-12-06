@@ -240,13 +240,28 @@ def briefs(brief_id=None):
     return {"rows": rows, "headline": f"{len(rows)} briefs"}
 
 
-@tool("foreplay.brief_update", "Change a brief's status (draft, in_production, in_review, done) or create its "
-      "view-only share link.", {"brief_id": {"type": "integer"}, "status": {"type": "string"},
-                                "share": {"type": "boolean"}}, writes=True)
-def brief_update(brief_id, status=None, share=False):
+EDITABLE = ("objective", "audience", "product_family", "format", "angle", "hook_options", "script", "must_say", "never_say", "deliverables")
+
+
+@tool("foreplay.brief_update", "Edit a brief: change its status (draft, in_production, in_review, done), create its "
+      "view-only share link, rename it, or change its content with 'changes', a JSON object holding any of objective, "
+      "audience, product_family, format, angle, hook_options (list of hook lines), script (list of {beat, say, show}), "
+      "must_say, never_say, deliverables.", {"brief_id": {"type": "integer"}, "status": {"type": "string"},
+                                              "share": {"type": "boolean"}, "title": {"type": "string"}, "changes": {"type": "string"}}, writes=True)
+def brief_update(brief_id, status=None, share=False, title=None, changes=None):
     b = db.one("SELECT * FROM briefs WHERE id=?", (brief_id,))
     if not b:
         return {"headline": "Brief not found"}
+    data = json.loads(b["data"])
+    if changes:
+        ch = json.loads(changes) if isinstance(changes, str) else changes
+        bad = [k for k in ch if k not in EDITABLE]
+        if bad:
+            return {"ok": False, "headline": "Cannot change: " + ", ".join(bad)}
+        if "hook_options" in ch:
+            ch["hook_options"] = [str(h).strip()[:200] for h in ch["hook_options"] if str(h).strip()]
+        data.update(ch)
     token = b["share_token"] or (secrets.token_urlsafe(12) if share else None)
-    db.x("UPDATE briefs SET status=COALESCE(?,status), share_token=? WHERE id=?", (status, token, brief_id))
-    return {"ok": True, "url": f"/share/brief/{token}" if token else None, "headline": "Brief updated"}
+    db.x("UPDATE briefs SET status=COALESCE(?,status), share_token=?, title=COALESCE(?,title), data=? WHERE id=?",
+         (status, token, title, json.dumps(data), brief_id))
+    return {"ok": True, "brief": data, "url": f"/share/brief/{token}" if token else None, "headline": "Brief updated"}

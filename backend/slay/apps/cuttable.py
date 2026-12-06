@@ -108,6 +108,43 @@ def _compose(family, fmt, hook, angle, offer, kit):
     return ad
 
 
+def _assemble(ad, kit):
+    """Primary text for an ad built from a brief: the brief's own hook line, then angle, required phrases and offer."""
+    must = [m for m in (kit.get("must_say") or []) if m]
+    parts = [ad["headline"], ANGLE_LINES.get(ad.get("angle"), ""),
+             (f"The {ad['description']} comes with {must[0]}" + (f" and is made for {must[1]}." if len(must) > 1 else ".")) if must else "",
+             OFFER_LINES.get(ad.get("offer"), "")]
+    return " ".join(p.strip() for p in parts if p and p.strip())
+
+
+def _from_brief(brief_row, hook_text, fmt, kit, offer="none"):
+    """One draft that carries the selected brief: its objective, audience, hook line, references and script."""
+    b = json.loads(brief_row["data"])
+    family = b.get("product_family") or "dino"
+    title = TITLES.get(family, str(family).title())
+    hook_key = next((k for k, v in HOOK_LINES.items() if v.strip().lower() == hook_text.strip().lower()), "custom")
+    ad = {"family": family, "format": fmt, "hook": hook_key, "angle": b.get("angle") or "creativity", "offer": offer,
+          "headline": hook_text, "description": title, "cta": kit["cta"], "colors": kit["colors"], "logo_position": kit["logo_position"],
+          "sizes": SIZES, "landing_page": "/pages/bundle" if family == "bundle" else f"/products/{family}-paint-kit",
+          "source_brief": {"id": brief_row["id"], "title": brief_row["title"]}, "objective": b.get("objective"), "audience": b.get("audience"),
+          "references": b.get("references", []), "deliverables": b.get("deliverables", []),
+          "utm": {"utm_source": "meta", "utm_medium": "paid", "utm_campaign": "creative_testing",
+                  "utm_content": f"{family}_{fmt}_{hook_key}_{offer}_brief{brief_row['id']}"}}
+    ad["primary_text"] = _assemble(ad, kit)
+    script = b.get("script") or []
+    if fmt.endswith("video") and script:
+        ad["scenes"] = [{"t": beat.get("beat", ""), "visual": beat.get("show", ""), "on_screen": hook_text if i == 0 else "",
+                         "voice": hook_text if i == 0 else beat.get("say", "")} for i, beat in enumerate(script)]
+    elif fmt.endswith("video"):
+        ad["scenes"] = [{"t": "0-3s", "visual": "Opening shot", "on_screen": hook_text, "voice": hook_text}]
+    else:
+        ad["layout"] = {"background": kit["colors"][len(hook_text) % 3], "image": f"{title}, for: {b.get('audience', '')}".strip(", for: "),
+                        "headline_overlay": hook_text, "badge": OFFER_LINES.get(offer) or None}
+    banned = (b.get("never_say") or []) + (kit.get("never_say") or [])
+    ad["brand_issues"] = _check(ad["primary_text"] + " " + ad["headline"], dict(kit, never_say=list(dict.fromkeys(banned))))
+    return ad
+
+
 @tool("cuttable.generate", "Generate a batch of ad concepts with variations. Give comma-separated lists for hooks, "
       "formats, angles and offers (defaults come from cuttable.plan) and a product family; one ad is drafted per "
       "combination up to 'count', each brand-checked, sized for every placement and tagged with UTMs.",
@@ -115,6 +152,29 @@ def _compose(family, fmt, hook, angle, offer, kit):
        "angles": {"type": "string"}, "offers": {"type": "string"}, "count": {"type": "integer"},
        "brief_id": {"type": "integer"}}, writes=True)
 def generate(family=None, hooks=None, formats=None, angles=None, offers=None, count=8, brief_id=None):
+    if brief_id:
+        row = db.one("SELECT * FROM briefs WHERE id=?", (brief_id,))
+        if not row:
+            return {"ads": [], "headline": f"Brief {brief_id} not found; nothing was generated"}
+        b, kit = json.loads(row["data"]), db.kv_get("brand_kit")
+        lines = [h for h in (b.get("hook_options") or []) if str(h).strip()]
+        if not lines:
+            return {"ads": [], "headline": f"Brief '{row['title']}' has no hook lines; add one before sending it to production"}
+        fmts = [f.strip() for f in formats.split(",") if f.strip()] if formats else [b.get("format") or "ugc_video"]
+        offer = (offers or "none").split(",")[0].strip() or "none"
+        batch = f"B{today().strftime('%m%d')}-{(db.one('SELECT COUNT(DISTINCT batch) n FROM gen_ads')['n'] + 1):02d}"
+        out = []
+        for hook_text in lines:
+            for fmt in fmts:
+                if len(out) >= int(count):
+                    break
+                ad = _from_brief(row, str(hook_text).strip(), fmt, kit, offer if offer in OFFER_LINES else "none")
+                ad["id"] = db.x("INSERT INTO gen_ads(batch,brief_id,family,format,data,status,created) VALUES(?,?,?,?,?,?,?)",
+                                (batch, brief_id, ad["family"], fmt, json.dumps(ad), "draft", today().isoformat()))
+                out.append(ad)
+        db.x("UPDATE briefs SET status='in_production' WHERE id=? AND status='draft'", (brief_id,))
+        return {"batch": batch, "ads": out, "source_brief": {"id": row["id"], "title": row["title"]}, "stock_warning": [],
+                "headline": f"Batch {batch}: {len(out)} drafts from brief '{row['title']}', one per hook line ({len(lines)}) and format ({', '.join(fmts)})"}
     p, kit = plan(), db.kv_get("brand_kit")
     family = family or next((f["family"] for f in p["families"] if f["push"]), "dino")
     sp = lambda v, d: [s.strip() for s in v.split(",") if s.strip()] if v else d
@@ -135,10 +195,10 @@ def generate(family=None, hooks=None, formats=None, angles=None, offers=None, co
 
 
 @tool("cuttable.ads", "Generated ads with their status (draft, approved, rejected, ready_to_publish), newest first.",
-      {"status": {"type": "string"}, "batch": {"type": "string"}})
-def ads(status=None, batch=None):
-    rows = db.q("SELECT * FROM gen_ads WHERE (? IS NULL OR status=?) AND (? IS NULL OR batch=?) ORDER BY id DESC",
-                (status, status, batch, batch))
+      {"status": {"type": "string"}, "batch": {"type": "string"}, "brief_id": {"type": "integer"}})
+def ads(status=None, batch=None, brief_id=None):
+    rows = db.q("""SELECT * FROM gen_ads WHERE (? IS NULL OR status=?) AND (? IS NULL OR batch=?) AND (? IS NULL OR brief_id=?)
+                   ORDER BY id DESC""", (status, status, batch, batch, brief_id, brief_id))
     for r in rows:
         r["data"] = json.loads(r["data"])
     n = {s: sum(1 for r in rows if r["status"] == s) for s in ("draft", "approved", "ready_to_publish")}
@@ -154,6 +214,26 @@ def edit(ad_id, component, value):
     if not r:
         return {"headline": "Ad not found"}
     ad, kit = json.loads(r["data"]), db.kv_get("brand_kit")
+    if ad.get("source_brief") and component in ("hook", "angle", "offer", "headline"):
+        # a draft made from a brief keeps its brief; only the swapped piece changes
+        if component == "hook":
+            if value not in HOOK_LINES:
+                return {"headline": f"Unknown hook '{value}'; use 'headline' to write a custom hook line"}
+            ad["hook"], ad["headline"] = value, HOOK_LINES[value]
+        elif component == "headline":
+            ad["hook"], ad["headline"] = "custom", value
+        else:
+            ad[component] = value
+        ad["primary_text"] = _assemble(ad, kit)
+        if ad.get("scenes"):
+            ad["scenes"][0]["voice"] = ad["scenes"][0]["on_screen"] = ad["headline"]
+        if ad.get("layout"):
+            ad["layout"]["headline_overlay"] = ad["headline"]
+        ad["brand_issues"] = _check(ad["primary_text"] + " " + ad["headline"], kit)
+        ad["id"] = ad_id
+        db.x("UPDATE gen_ads SET data=?, status='draft' WHERE id=?", (json.dumps(ad), ad_id))
+        return {"ad": ad, "headline": f"Ad {ad_id}: {component} swapped; still from brief '{ad['source_brief']['title']}'"
+                + ("; brand issues: " + "; ".join(ad["brand_issues"]) if ad["brand_issues"] else "")}
     if component in ("hook", "angle", "offer"):
         ad[component] = value
         new = _compose(ad["family"], ad["format"], ad["hook"], ad["angle"], ad["offer"], kit)

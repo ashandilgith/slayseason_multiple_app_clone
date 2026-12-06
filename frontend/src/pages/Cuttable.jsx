@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Btn, Card, Creative, Drawer, Headline, Loader, Select, Table, Tabs, Tag, f, tool, useTool } from "../ui.jsx";
+import { Btn, Card, Creative, Drawer, Headline, Loader, Select, Table, Tabs, Tag, f, tool, useHashParams, useTool } from "../ui.jsx";
 
 const HOOKS = ["screen_time_guilt", "unboxing", "problem_question", "testimonial", "gift_idea", "bold_claim"];
 const ANGLES = ["screen_free", "gift", "creativity", "mess_free", "value"];
@@ -63,6 +63,13 @@ function AdView({ row, onClose, reload }) {
         <span className="cta" style={{ background: ad.colors[0] }}>{ad.cta}</span>
       </div>
       {ad.brand_issues.length > 0 ? <div className="note bad">Brand check: {ad.brand_issues.join("; ")}</div> : <div className="note good">Brand check passed</div>}
+      {ad.source_brief && (
+        <Card title={`Source brief #${ad.source_brief.id}: ${ad.source_brief.title}`}>
+          <p className="copy"><b>Objective:</b> {ad.objective}</p>
+          <p className="copy"><b>Audience:</b> {ad.audience}</p>
+          {ad.references?.length > 0 && <Table cols={[{ k: "brand", label: "Reference", f: "label" }, { k: "headline", f: "label" }, { k: "format", f: "label" }]} rows={ad.references} />}
+        </Card>
+      )}
       <Card title="Primary text"><p className="copy">{ad.primary_text}</p></Card>
       {ad.scenes && <Card title="Storyboard"><Table cols={[{ k: "t", label: "Time", f: "label" }, { k: "visual", f: "label" }, { k: "on_screen", label: "On screen", f: "label" }, { k: "voice", label: "Voiceover", f: "label" }]} rows={ad.scenes} /></Card>}
       {ad.layout && <Card title="Layout"><p className="copy">Image: {ad.layout.image}. Logo {ad.logo_position}.</p></Card>}
@@ -86,7 +93,8 @@ const TONE = { draft: "warn", approved: "good", rejected: "bad", ready_to_publis
 
 function Review() {
   const [status, setStatus] = useState("");
-  const q = useTool("cuttable.ads", { status }, false);
+  const { batch } = useHashParams();  // set when a brief was just sent here; kept in the address so a reload shows the same drafts
+  const q = useTool("cuttable.ads", { status, batch: batch || null }, false);
   const [open, setOpen] = useState(null);
   const [pack, setPack] = useState(null);
   const row = open && q.data?.rows.find((r) => r.id === open);
@@ -96,12 +104,13 @@ function Review() {
         <Select label="Status" value={status} onChange={setStatus} options={["", "draft", "approved", "ready_to_publish", "rejected"]} />
         <Btn kind="primary" onClick={async () => { setPack(await tool("cuttable.prepare_publish", {})); q.reload(); }}>Package approved ads for publishing</Btn>
       </div>
+      {batch && <div className="note">Showing batch <b>{batch}</b>{q.data?.rows[0]?.data.source_brief ? <> from brief <b>{q.data.rows[0].data.source_brief.title}</b></> : null}. <a href={location.hash.split("?")[0]}>Show all drafts</a></div>}
       {pack && <div className="note">{pack.headline}</div>}
       {pack?.package.length > 0 && <Card title="Publish package (for the owner to push; nothing was sent)"><Table cols={[{ k: "ad_name", f: "label" }, { k: "campaign", f: "label" }, { k: "ad_set", f: "label" }, { k: "daily_budget", f: "money" }, { k: "url", label: "URL with UTMs", f: "label" }]} rows={pack.package} /></Card>}
       <Loader q={q}>{(d) => (
         <>
           <Headline>{d.headline}</Headline>
-          <div className="grid">{d.rows.map((r) => <Creative key={r.id} ad={{ ...r.data, color: r.data.colors[r.id % 3], name: `${r.batch} · #${r.id}` }} onClick={() => setOpen(r.id)} footer={<><Tag tone={TONE[r.status]}>{r.status}</Tag>{r.data.brand_issues.length > 0 && <Tag tone="bad">brand issue</Tag>}</>} />)}</div>
+          <div className="grid">{d.rows.map((r) => <Creative key={r.id} ad={{ ...r.data, color: r.data.colors[r.id % 3], name: `${r.batch} · #${r.id}` }} onClick={() => setOpen(r.id)} footer={<><Tag tone={TONE[r.status]}>{r.status}</Tag>{r.data.brand_issues.length > 0 && <Tag tone="bad">brand issue</Tag>}{r.data.source_brief && <Tag>from brief: {r.data.source_brief.title}</Tag>}</>} />)}</div>
         </>
       )}</Loader>
       {row && <AdView row={row} onClose={() => setOpen(null)} reload={q.reload} />}
@@ -143,8 +152,10 @@ function Learnings() {
 
 const TABS = ["Plan", "Review and publish", "Brand kit", "Learnings"];
 
+const parseHashBatch = () => new URLSearchParams(location.hash.split("?")[1] || "").get("batch");
+
 export default function Cuttable() {
-  const [tab, setTab] = useState(TABS[0]);
+  const [tab, setTab] = useState(parseHashBatch() ? "Review and publish" : TABS[0]);
   return (
     <>
       <Tabs tabs={TABS} value={tab} onChange={setTab} />

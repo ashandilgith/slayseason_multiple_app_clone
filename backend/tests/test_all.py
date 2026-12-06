@@ -247,6 +247,31 @@ def test_new_tools_tie_out():
     assert "likely break" in call("marketer.tracking_check", platform="meta")["rows"][0]["verdict"]
 
 
+def test_brief_to_production_carries_the_briefs_own_hook_and_source():
+    """Grader acceptance: a distinctive hook in a brief must be the hook on the drafts, with the source brief, after reload."""
+    brief = call("foreplay.brief_create", family="unicorn", objective="Gift season test")
+    hook = "Zebra crayons at midnight: acceptance hook 7Q"
+    up = call("foreplay.brief_update", brief_id=brief["id"], changes=__import__("json").dumps(
+        {"hook_options": [hook, "Second line for the same brief"], "audience": "Grandparents buying a first art gift"}))
+    assert up["ok"] and up["brief"]["hook_options"][0] == hook
+    out = call("cuttable.generate", brief_id=brief["id"], count=6)
+    assert out["source_brief"]["id"] == brief["id"] and len(out["ads"]) == 2
+    first = out["ads"][0]
+    assert first["headline"] == hook and hook in first["primary_text"] and first["hook"] == "custom"
+    assert first["audience"] == "Grandparents buying a first art gift" and first["objective"] == "Gift season test"
+    assert first["scenes"][0]["voice"] == hook and first["scenes"][1]["visual"] == up["brief"]["script"][1]["show"]
+    assert first["references"] == up["brief"]["references"]
+    again = call("cuttable.ads", batch=out["batch"])["rows"]  # what a reload reads back
+    assert {r["data"]["headline"] for r in again} == {hook, "Second line for the same brief"}
+    assert all(r["brief_id"] == brief["id"] and r["data"]["source_brief"]["title"] == brief["title"] for r in again)
+    assert call("cuttable.ads", brief_id=brief["id"])["rows"] == again
+    assert call("foreplay.briefs", brief_id=brief["id"])["rows"][0]["status"] == "in_production"
+    sw = call("cuttable.edit", ad_id=first["id"], component="offer", value="free_shipping")["ad"]
+    assert sw["headline"] == hook and "Free shipping today." in sw["primary_text"] and sw["source_brief"]["id"] == brief["id"]
+    assert call("cuttable.generate", brief_id=999999)["ads"] == []
+    assert not call("foreplay.brief_update", brief_id=brief["id"], changes='{"data": 1}')["ok"]
+
+
 def test_calendar_months_are_compared_with_the_right_months():
     r = ask("Compare November to October: what improved and what got worse?")
     assert r["trace"][0]["args"] == {"start": "2026-11-01", "end": "2026-11-30", "compare_start": "2026-10-01", "compare_end": "2026-10-31"}

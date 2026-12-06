@@ -26,10 +26,10 @@ const NAV = [
 function App() {
   const [meta, setMeta] = useState(null);
   const [days, setDays] = useState(30);
-  const [route, setRoute] = useState(location.hash.slice(2) || "home");
+  const [route, setRoute] = useState(location.hash.slice(2).split("?")[0] || "home");
   useEffect(() => {
     fetch("/api/meta").then((r) => r.json()).then(setMeta);
-    const h = () => setRoute(location.hash.slice(2) || "home");
+    const h = () => setRoute(location.hash.slice(2).split("?")[0] || "home");
     window.addEventListener("hashchange", h);
     return () => window.removeEventListener("hashchange", h);
   }, []);
