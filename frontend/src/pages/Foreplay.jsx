@@ -142,13 +142,14 @@ function Briefs() {
   const [hooks, setHooks] = useState(null);
   const [audience, setAudience] = useState(null);
   const [sendErr, setSendErr] = useState("");
+  const [editing, setEditing] = useState(null);  // id of the brief the unsaved edits belong to; edits never carry to another brief
   const b = open && q.data?.rows.find((r) => r.id === open);
   return (
     <>
       <div className="filters"><Btn kind="primary" onClick={async () => { await tool("foreplay.brief_create", {}); q.reload(); }}>New brief from top swipes</Btn></div>
-      <Loader q={q}>{(d) => <Card><Table onRow={(r) => { setOpen(r.id); setUrl(null); }} cols={[{ k: "title", f: "label" }, { k: "created", f: "label" }, { k: "status", f: (s) => <Tag tone={s === "done" ? "good" : "warn"}>{s}</Tag> }]} rows={d.rows} /></Card>}</Loader>
+      <Loader q={q}>{(d) => <Card><Table onRow={(r) => { setOpen(r.id); setUrl(null); setHooks(null); setAudience(null); setEditing(null); setSendErr(""); }} cols={[{ k: "title", f: "label" }, { k: "created", f: "label" }, { k: "status", f: (s) => <Tag tone={s === "done" ? "good" : "warn"}>{s}</Tag> }]} rows={d.rows} /></Card>}</Loader>
       {b && (
-        <Drawer title={b.title} onClose={() => setOpen(null)}>
+        <Drawer title={b.title} onClose={() => { setOpen(null); setHooks(null); setAudience(null); }}>
           <div className="filters">
             <Select label="Status" value={b.status} onChange={async (s) => { await tool("foreplay.brief_update", { brief_id: b.id, status: s }); q.reload(); }} options={["draft", "in_production", "in_review", "done"]} />
             <Btn onClick={async () => setUrl((await tool("foreplay.brief_update", { brief_id: b.id, share: true })).url)}>Share link</Btn>
@@ -162,14 +163,15 @@ function Briefs() {
           {url && <div className="note"><a href={url} target="_blank" rel="noreferrer">{location.origin + url}</a> <Copy text={location.origin + url} /></div>}
           {sendErr && <div className="note bad">{sendErr}</div>}
           <Card title="Edit hook lines (one per line). Each line becomes a draft in production.">
-            <textarea key={b.id + JSON.stringify(b.data.hook_options)} rows={4} defaultValue={b.data.hook_options.join("\n")} aria-label="Hook lines" onChange={(e) => setHooks(e.target.value)} />
-            <label className="select wide"><span>Audience</span><input key={"a" + b.id + b.data.audience} defaultValue={b.data.audience} aria-label="Audience" onChange={(e) => setAudience(e.target.value)} /></label>
+            <textarea key={b.id + JSON.stringify(b.data.hook_options)} rows={4} defaultValue={b.data.hook_options.join("\n")} aria-label="Hook lines" onChange={(e) => { setEditing(b.id); setHooks(e.target.value); }} />
+            <label className="select wide"><span>Audience</span><input key={"a" + b.id + b.data.audience} defaultValue={b.data.audience} aria-label="Audience" onChange={(e) => { setEditing(b.id); setAudience(e.target.value); }} /></label>
             <Btn onClick={async () => {
               const changes = {};
-              if (hooks != null) changes.hook_options = hooks.split("\n").map((x) => x.trim()).filter(Boolean);
-              if (audience != null) changes.audience = audience;
+              const mine = editing === b.id;
+              if (mine && hooks != null) changes.hook_options = hooks.split("\n").map((x) => x.trim()).filter(Boolean);
+              if (mine && audience != null) changes.audience = audience;
               await tool("foreplay.brief_update", { brief_id: b.id, changes: JSON.stringify(changes) });
-              setHooks(null); setAudience(null); q.reload();
+              setHooks(null); setAudience(null); setEditing(null); q.reload();
             }}>Save brief</Btn>
           </Card>
           <BriefBody data={b.data} />

@@ -262,9 +262,15 @@ def review(ad_id, decision="approve"):
 
 @tool("cuttable.prepare_publish", "Prepare approved ads for publishing: campaign, ad set, budget, names, UTMs and "
       "sizes as a package for the owner to push. Nothing is sent to any ad platform.",
-      {"campaign": {"type": "string"}, "daily_budget_per_ad": {"type": "number"}}, writes=True)
-def prepare_publish(campaign="Prospecting | Creative testing", daily_budget_per_ad=25):
-    rows = db.q("SELECT * FROM gen_ads WHERE status='approved'")
+      {"campaign": {"type": "string"}, "daily_budget_per_ad": {"type": "number"},
+       "batch": {"type": "string", "description": "Only package approved ads from this batch"}}, writes=True)
+def prepare_publish(campaign="Prospecting | Creative testing", daily_budget_per_ad=25, batch=None):
+    # With a batch, only that batch's approved drafts go in the package; approved drafts elsewhere stay approved.
+    if batch:
+        rows = db.q("SELECT * FROM gen_ads WHERE status='approved' AND batch=?", (batch,))
+    else:
+        rows = db.q("SELECT * FROM gen_ads WHERE status='approved'")
+    scope = f" from batch {batch}" if batch else ""
     pack = []
     for r in rows:
         ad = json.loads(r["data"])
@@ -276,10 +282,11 @@ def prepare_publish(campaign="Prospecting | Creative testing", daily_budget_per_
         db.x("UPDATE gen_ads SET status='ready_to_publish' WHERE id=?", (r["id"],))
     if pack:
         db.x("INSERT INTO actions(created,app,kind,title,detail,status) VALUES(?,?,?,?,?,?)",
-             (today().isoformat(), "cuttable", "publish_ads", f"Publish {len(pack)} ads to '{campaign}'",
-              json.dumps({"ads": pack, "added_daily_budget": daily_budget_per_ad * len(pack)}), "pending"))
-    return {"package": pack, "headline": f"{len(pack)} ads packaged for '{campaign}' at {money(daily_budget_per_ad)}/day "
-            f"each; waiting for the owner. Nothing was published." if pack else "No approved ads to package"}
+             (today().isoformat(), "cuttable", "publish_ads", f"Publish {len(pack)} ads{scope} to '{campaign}'",
+              json.dumps({"ads": pack, "batch": batch, "added_daily_budget": daily_budget_per_ad * len(pack)}), "pending"))
+    return {"package": pack, "batch": batch,
+            "headline": f"{len(pack)} ads{scope} packaged for '{campaign}' at {money(daily_budget_per_ad)}/day "
+            f"each; waiting for the owner. Nothing was published." if pack else f"No approved ads{scope} to package"}
 
 
 @tool("cuttable.learnings", "Feedback loop: how past ads with each hook, format and offer performed, phrased as "

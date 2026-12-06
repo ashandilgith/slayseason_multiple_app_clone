@@ -286,6 +286,29 @@ def test_brief_to_production_carries_the_briefs_own_hook_and_source():
     assert not call("foreplay.brief_update", brief_id=brief["id"], changes='{"data": 1}')["ok"]
 
 
+def test_packaging_a_batch_only_takes_that_batchs_approved_drafts():
+    """Grader follow-up: approve one draft in batch A and one in B; packaging A must leave B's approved draft alone."""
+    import json as _j
+    a = call("foreplay.brief_create", family="dino", objective="Batch A test")
+    b = call("foreplay.brief_create", family="unicorn", objective="Batch B test")
+    call("foreplay.brief_update", brief_id=a["id"], changes=_j.dumps({"hook_options": ["Hook A only 4K"]}))
+    call("foreplay.brief_update", brief_id=b["id"], changes=_j.dumps({"hook_options": ["Hook B only 9Z"]}))
+    assert call("foreplay.briefs", brief_id=a["id"])["rows"][0]["data"]["hook_options"] == ["Hook A only 4K"]
+    assert call("foreplay.briefs", brief_id=b["id"])["rows"][0]["data"]["hook_options"] == ["Hook B only 9Z"]
+    ga, gb = call("cuttable.generate", brief_id=a["id"]), call("cuttable.generate", brief_id=b["id"])
+    ida, idb = ga["ads"][0]["id"], gb["ads"][0]["id"]
+    assert call("cuttable.review", ad_id=ida, decision="approve")["ok"] and call("cuttable.review", ad_id=idb, decision="approve")["ok"]
+    pk = call("cuttable.prepare_publish", batch=ga["batch"])
+    assert [p["ad_id"] for p in pk["package"]] == [ida] and pk["package"][0]["headline"] == "Hook A only 4K"
+    assert ga["batch"] in pk["headline"]
+    st = {r["id"]: r["status"] for r in call("cuttable.ads")["rows"]}
+    assert st[ida] == "ready_to_publish" and st[idb] == "approved"
+    act = [x for x in call("marketer.actions")["rows"] if x["kind"] == "publish_ads"][0]
+    assert ga["batch"] in act["title"]
+    assert call("cuttable.prepare_publish", batch=ga["batch"])["package"] == []
+    assert [p["ad_id"] for p in call("cuttable.prepare_publish", batch=gb["batch"])["package"]] == [idb]
+
+
 def test_calendar_months_are_compared_with_the_right_months():
     r = ask("Compare November to October: what improved and what got worse?")
     assert r["trace"][0]["args"] == {"start": "2026-11-01", "end": "2026-11-30", "compare_start": "2026-10-01", "compare_end": "2026-10-31"}

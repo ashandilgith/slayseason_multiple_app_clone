@@ -102,7 +102,7 @@ function Review() {
     <>
       <div className="filters">
         <Select label="Status" value={status} onChange={setStatus} options={["", "draft", "approved", "ready_to_publish", "rejected"]} />
-        <Btn kind="primary" onClick={async () => { setPack(await tool("cuttable.prepare_publish", {})); q.reload(); }}>Package approved ads for publishing</Btn>
+        <Btn kind="primary" onClick={async () => { setPack(await tool("cuttable.prepare_publish", batch ? { batch } : {})); q.reload(); }}>{batch ? `Package approved ads in batch ${batch}` : "Package approved ads for publishing"}</Btn>
       </div>
       {batch && <div className="note">Showing batch <b>{batch}</b>{q.data?.rows[0]?.data.source_brief ? <> from brief <b>{q.data.rows[0].data.source_brief.title}</b></> : null}. <a href={location.hash.split("?")[0]}>Show all drafts</a></div>}
       {pack && <div className="note">{pack.headline}</div>}
