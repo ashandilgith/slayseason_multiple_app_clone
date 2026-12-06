@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Bars, Btn, Card, Copy, Creative, Drawer, Headline, Kpis, Loader, Select, Table, Tabs, Tag, f, tool, useTool } from "../ui.jsx";
+import { productionLink } from "../routes.js";
 
 function AdDrawer({ ad, onClose, onSaved }) {
   const boards = useTool("foreplay.swipe_file", {}, false);
@@ -138,6 +139,9 @@ function Briefs() {
   const q = useTool("foreplay.briefs", {}, false);
   const [open, setOpen] = useState(null);
   const [url, setUrl] = useState(null);
+  const [hooks, setHooks] = useState(null);
+  const [audience, setAudience] = useState(null);
+  const [sendErr, setSendErr] = useState("");
   const b = open && q.data?.rows.find((r) => r.id === open);
   return (
     <>
@@ -148,9 +152,26 @@ function Briefs() {
           <div className="filters">
             <Select label="Status" value={b.status} onChange={async (s) => { await tool("foreplay.brief_update", { brief_id: b.id, status: s }); q.reload(); }} options={["draft", "in_production", "in_review", "done"]} />
             <Btn onClick={async () => setUrl((await tool("foreplay.brief_update", { brief_id: b.id, share: true })).url)}>Share link</Btn>
-            <Btn kind="primary" onClick={async () => { await tool("cuttable.generate", { family: b.data.product_family, brief_id: b.id, count: 6 }); location.hash = "#/production"; }}>Send to production</Btn>
+            <Btn kind="primary" onClick={async () => {
+              setSendErr("");
+              const r = await tool("cuttable.generate", { brief_id: b.id, count: 6 });
+              if (!r.ads.length) { setSendErr(r.headline); return; }
+              location.hash = productionLink(r.batch);
+            }}>Send to production</Btn>
           </div>
           {url && <div className="note"><a href={url} target="_blank" rel="noreferrer">{location.origin + url}</a> <Copy text={location.origin + url} /></div>}
+          {sendErr && <div className="note bad">{sendErr}</div>}
+          <Card title="Edit hook lines (one per line). Each line becomes a draft in production.">
+            <textarea key={b.id + JSON.stringify(b.data.hook_options)} rows={4} defaultValue={b.data.hook_options.join("\n")} aria-label="Hook lines" onChange={(e) => setHooks(e.target.value)} />
+            <label className="select wide"><span>Audience</span><input key={"a" + b.id + b.data.audience} defaultValue={b.data.audience} aria-label="Audience" onChange={(e) => setAudience(e.target.value)} /></label>
+            <Btn onClick={async () => {
+              const changes = {};
+              if (hooks != null) changes.hook_options = hooks.split("\n").map((x) => x.trim()).filter(Boolean);
+              if (audience != null) changes.audience = audience;
+              await tool("foreplay.brief_update", { brief_id: b.id, changes: JSON.stringify(changes) });
+              setHooks(null); setAudience(null); q.reload();
+            }}>Save brief</Btn>
+          </Card>
           <BriefBody data={b.data} />
         </Drawer>
       )}

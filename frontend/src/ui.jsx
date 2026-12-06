@@ -223,3 +223,20 @@ export const Copy = ({ text, label = "Copy" }) => {
   const [done, setDone] = useState(false);
   return <button className="ghost" onClick={() => { navigator.clipboard?.writeText(text); setDone(true); setTimeout(() => setDone(false), 1500); }}>{done ? "Copied" : label}</button>;
 };
+
+
+/** "#/production?batch=B1206-01" -> { path: "production", params: { batch: "B1206-01" } }. Survives a reload. */
+export function parseHash() {
+  const [path, query = ""] = location.hash.slice(2).split("?");
+  return { path, params: Object.fromEntries(new URLSearchParams(query)) };
+}
+
+export function useHashParams() {
+  const [h, setH] = useState(parseHash());
+  useEffect(() => {
+    const on = () => setH(parseHash());
+    window.addEventListener("hashchange", on);
+    return () => window.removeEventListener("hashchange", on);
+  }, []);
+  return h.params;
+}

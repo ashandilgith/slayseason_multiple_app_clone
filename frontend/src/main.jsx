@@ -14,7 +14,8 @@ import Share from "./pages/Share.jsx";
 import { Daily, Feed, Overview, Sources } from "./pages/Insights.jsx";
 
 function Creatives() {
-  const [t, setT] = useState("Performance");
+  const fromBrief = new URLSearchParams(location.hash.split("?")[1] || "");  // a brief just sent to production lands on the board
+  const [t, setT] = useState(fromBrief.get("board") === "production" || fromBrief.get("batch") ? "Production board" : "Performance");
   return (<><Tabs tabs={["Performance", "Production board"]} value={t} onChange={setT} />{t === "Performance" ? <Motion /> : <Cuttable />}</>);
 }
 function Intelligence({ go }) {
@@ -55,10 +56,10 @@ function App() {
   const [meta, setMeta] = useState(null);
   const [days, setDays] = useState(30);
   const [jarvis, setJarvis] = useState(false);
-  const [route, setRoute] = useState(location.hash.slice(2) || "overview");
+  const [route, setRoute] = useState(location.hash.slice(2).split("?")[0] || "overview");
   useEffect(() => {
     fetch("/api/meta").then((r) => r.json()).then(setMeta);
-    const h = () => setRoute(location.hash.slice(2) || "overview");
+    const h = () => setRoute(location.hash.slice(2).split("?")[0] || "overview");
     window.addEventListener("hashchange", h);
     return () => window.removeEventListener("hashchange", h);
   }, []);
