@@ -12,6 +12,9 @@ import Marketer from "./pages/Marketer.jsx";
 import Signal from "./pages/Signal.jsx";
 import Share from "./pages/Share.jsx";
 import { Daily, Feed, Overview, Sources } from "./pages/Insights.jsx";
+import { MEASURE_TABS } from "./pages/Measure.jsx";
+import Ledger from "./pages/Ledger.jsx";
+import { Btn, tool, useTool } from "./ui.jsx";
 
 function Creatives() {
   const fromBrief = new URLSearchParams(location.hash.split("?")[1] || "");  // a brief just sent to production lands on the board
@@ -31,25 +34,32 @@ function Reviews() {
   return (<><Marketer only={["Approvals"]} /><h5>Questions asked and the evidence behind each answer</h5><Agent /></>);
 }
 
+function Toolkits({ refresh }) {
+  const q = useTool("toolkits.list", {}, false);
+  return q.data ? (
+    <>
+      <p className="headline">{q.data.headline}. Like Semrush, each toolkit is a focused set of screens with its own menu; switch off what you do not use and it leaves the navigation.</p>
+      <div className="tablewrap"><table><tbody>{q.data.rows.map((t) => (
+        <tr key={t.key}><td><b>{t.name}</b></td><td>{t.for}</td><td>{t.always_on ? <span className="muted">Always on</span> :
+          <Btn kind={t.on ? "" : "primary"} onClick={async () => { await tool("toolkits.set", { key: t.key, on: !t.on }); q.reload(); refresh(); }}>{t.on ? "Switch off" : "Switch on"}</Btn>}</td></tr>))}</tbody></table></div>
+    </>) : <div className="note">Loading…</div>;
+}
+
+// Toolkits (Semrush-style): every screen belongs to one toolkit; the switcher picks the toolkit, the menu shows its screens.
 const NAV = [
-  ["Overview", [["overview", "Business overview", Overview], ["daily", "Daily performance", Daily], ["reviews", "Reviews & decisions", Reviews]]],
-  ["Business", [
-    ["paid-media", "Paid media", () => <Marketer only={["Overview", "Attribution", "Campaigns", "Anomalies", "Suggestions"]} />],
-    ["creatives", "Creatives", Creatives],
-    ["products", "Products", () => <Finaloop only={["Products", "Inventory"]} />],
-    ["finance", "Finance", () => <Finaloop only={["P&L", "Dashboard", "Balance and cash", "Reconciliation", "Bank feed"]} />],
-    ["competitors", "Competitors", Foreplay],
+  ["home", "Home", [["overview", "Business overview", Overview], ["daily", "Daily performance", Daily], ["reviews", "Reviews & decisions", Reviews],
     ["intelligence", "Business intelligence", Intelligence]]],
-  ["Evidence", [["data", "Data & sources", Data]]],
-  ["Cloned apps · full feature set", [
-    ["clone-motion", "Motion · creative analytics", Motion],
-    ["clone-finaloop", "Finaloop · accounting", Finaloop],
-    ["clone-foreplay", "Foreplay · ad research", Foreplay],
-    ["clone-cuttable", "Cuttable · ad production", Cuttable],
-    ["clone-marketer", "Marketer · marketing agent", Marketer],
-    ["clone-pixel", "Pixel and heat maps", Signal]]],
+  ["measurement", "Measurement", Object.entries(MEASURE_TABS).map(([label, C], i) => [`measure-${i}`, label, C])],
+  ["marketing", "Marketing", [["paid-media", "Paid media", () => <Marketer only={["Overview", "Attribution", "Campaigns", "Anomalies", "Suggestions"]} />],
+    ["clone-marketer", "All marketing screens", Marketer]]],
+  ["creative", "Creative", [["creatives", "Creatives", Creatives], ["clone-motion", "Creative analytics (all)", Motion]]],
+  ["research", "Research", [["competitors", "Competitors & swipe file", Foreplay]]],
+  ["production", "Production", [["clone-cuttable", "Production", Cuttable]]],
+  ["finance", "Finance", [["finance", "Finance", () => <Finaloop only={["P&L", "Dashboard", "Balance and cash", "Reconciliation", "Bank feed"]} />],
+    ["ledger", "Ledger & books", Ledger], ["products", "Products & stock", () => <Finaloop only={["Products", "Inventory"]} />], ["clone-finaloop", "All finance screens", Finaloop]]],
+  ["data", "Data & pixel", [["data", "Data & sources", Data], ["clone-pixel", "Pixel and heat maps", Signal], ["toolkits", "Toolkits", Toolkits]]],
 ];
-const FLAT = NAV.flatMap(([group, items]) => items.map((i) => [...i, group]));
+const FLAT = NAV.flatMap(([key, group, items]) => items.map((i) => [...i, group, key]));
 const PERIODS = [[7, "Last 7 days"], [14, "Last 14 days"], [30, "Last 30 days"], [60, "Last 60 days"], [90, "Last 90 days"]];
 
 function App() {
@@ -57,7 +67,10 @@ function App() {
   const [days, setDays] = useState(30);
   const [jarvis, setJarvis] = useState(false);
   const [route, setRoute] = useState(location.hash.slice(2).split("?")[0] || "overview");
+  const [kits, setKits] = useState(null);
+  const loadKits = () => tool("toolkits.list").then((r) => setKits(Object.fromEntries(r.rows.map((t) => [t.key, t.on]))), () => setKits({}));
   useEffect(() => {
+    loadKits();
     fetch("/api/meta").then((r) => r.json()).then(setMeta);
     const h = () => setRoute(location.hash.slice(2).split("?")[0] || "overview");
     window.addEventListener("hashchange", h);
@@ -67,6 +80,8 @@ function App() {
   if (share) return <Share kind={share[1]} token={share[2]} />;
   const cur = FLAT.find((n) => n[0] === route) || FLAT[0];
   const Page = cur[2];
+  const kit = NAV.find((n) => n[0] === cur[4]);
+  const shown = NAV.filter(([k]) => !kits || kits[k] !== false);
   const go = (r) => { location.hash = `#/${r}`; window.scrollTo(0, 0); };
   return (
     <Ctx.Provider value={{ days, today: meta?.today }}>
@@ -74,12 +89,16 @@ function App() {
         <nav>
           <div className="logo"><i>⚡</i>SlaySeason<b>.</b></div>
           {meta && <div className="ws"><span>{meta.store.name.split(" ").map((w) => w[0]).join("")}</span><div><b>{meta.store.name}</b><small>{meta.workspace === "import" ? "Imported packet" : "Invented test workspace"}</small></div></div>}
-          {NAV.map(([group, items]) => (
-            <div key={group} className="group">
-              <h6>{group}</h6>
-              {items.map(([k, label]) => <a key={k} href={`#/${k}`} className={k === cur[0] ? "on" : ""}>{label}</a>)}
-            </div>
-          ))}
+          <div className="group">
+            <h6>Toolkits</h6>
+            <select className="kitpick" aria-label="Toolkit" value={kit[0]} onChange={(e) => go(NAV.find((n) => n[0] === e.target.value)[2][0][0])}>
+              {shown.map(([k, name]) => <option key={k} value={k}>{name}</option>)}
+            </select>
+          </div>
+          <div className="group">
+            <h6>{kit[1]}</h6>
+            {kit[2].map(([k, label]) => <a key={k} href={`#/${k}`} className={k === cur[0] ? "on" : ""}>{label}</a>)}
+          </div>
           <div className="navfoot"><b>Not in this build</b><span>Live connections · sign-in</span><span>Jarvis: {meta?.agent_mode === "simulated" ? "simulated model" : meta?.agent_mode}</span></div>
         </nav>
         <main>
@@ -89,7 +108,7 @@ function App() {
           </header>
           <div className="period"><label>Reporting period <select value={days} onChange={(e) => setDays(Number(e.target.value))}>{PERIODS.map(([d, l]) => <option key={d} value={d}>{l}</option>)}</select></label><span className="muted">Compared with the same number of days before · data to {meta?.today}</span></div>
           <h1>{cur[1]}</h1>
-          {meta ? <Page go={go} /> : <div className="note">Loading…</div>}
+          {meta ? <Page go={go} refresh={loadKits} /> : <div className="note">Loading…</div>}
         </main>
         {jarvis && <Drawer title="Jarvis" onClose={() => setJarvis(false)}><Agent compact /></Drawer>}
       </div>

@@ -243,7 +243,7 @@ def test_grader_failure_cases_improving_deteriorating_tracking_incrementality_cu
 
 
 def test_unanswerable_questions_get_a_plain_refusal_with_no_tool_calls():
-    for q, word in (("Who are our best customers by lifetime value?", "customer identity"), ("What will revenue be next month?", "no forecasting"),
+    for q, word in (("What are the names of our best customers?", "not named"), ("What will revenue be next month?", "no sales forecasting"),
                     ("What is our NPS score?", "No review"), ("What is the weather in Manila?", "won't guess")):
         r = ask(q)
         assert r["trace"] == [] and "won't guess" in r["answer"] and word in r["answer"], q
@@ -351,6 +351,94 @@ def test_stand_in_model_loop_number_check_and_writer_only():
     assert done["done"] and done["number_check"]["not_found_in_tool_results"] == []
 
 
+def test_ledger_balances_ties_to_the_pnl_and_guards_entries_and_close():
+    tb = call("ledger.trial_balance")
+    assert tb["balanced"] and tb["total_debit"] == tb["total_credit"]
+    st = call("ledger.statements", start="2026-10-01", end="2026-10-31")
+    assert st["balance_sheet"]["balances"]
+    pnl = call("finaloop.pnl", by="total", start="2026-10-01", end="2026-10-31")
+    tot = pnl.get("total", pnl)
+    inc = {r["number"]: r["amount"] for r in st["income"]}
+    assert abs(inc["4000"] - tot["gross_sales"]) < 0.05  # the ledger's gross sales are the P&L's gross sales
+    assert abs((inc["4000"] + inc.get("4010", 0) + inc.get("4020", 0) + inc.get("4100", 0)) - tot["net_revenue"]) < 0.05  # contra lines show negative
+    bal = {r["number"]: r["balance"] for r in call("ledger.chart")["rows"]}
+    assert bal["2000"] >= 0 and abs(bal["1200"] - db.one("SELECT SUM(remaining*unit_cost) v FROM fifo_layers")["v"]) < 0.05
+    assert abs(bal["1210"] - db.one("SELECT SUM(qty*unit_cost) v FROM purchase_orders WHERE status='in_transit'")["v"]) < 0.05
+    assert abs(bal["5010"]) < 0.05 * bal["5000"]  # the stock-count true-up is small next to cost of goods
+    cash = call("ledger.account", account="1000", start="2026-09-01", end="2026-11-30")
+    assert abs(cash["closing"] - call("finaloop.balance_sheet")["assets"]["cash"]) < 0.05  # same cash both ways
+    assert not call("ledger.entry_create", lines='[{"account":"6700","debit":10},{"account":"1000","credit":9}]')["ok"]
+    assert not call("ledger.entry_create", lines='[{"account":"9999","debit":10},{"account":"1000","credit":10}]')["ok"]
+    before = call("ledger.chart")["rows"]
+    ok = call("ledger.entry_create", date="2026-11-30", memo="Test accrual", lines='[{"account":"6300","debit":250},{"account":"2000","credit":250}]')
+    assert ok["ok"] and call("ledger.trial_balance")["balanced"]
+    after = {r["number"]: r["balance"] for r in call("ledger.chart")["rows"]}
+    assert round(after["6300"] - {r["number"]: r["balance"] for r in before}["6300"], 2) == 250
+    assert not call("ledger.close_period", through="2026-11-30")["ok"]  # suspense still holds uncategorised lines
+    for r in call("finaloop.transactions", needs_review=True, limit=500)["rows"]:
+        call("finaloop.categorise", txn_id=r["id"], category=r.get("suggested") or "Other operating")
+    assert call("ledger.close_period", through="2026-11-15")["ok"]
+    assert not call("ledger.entry_create", date="2026-11-10", lines='[{"account":"6700","debit":5},{"account":"1000","credit":5}]')["ok"]
+    assert "CSV" not in call("ledger.export")["csv"][:10] and call("ledger.export")["csv"].startswith("Date,Entry,Account")
+    fc = call("ledger.cash_forecast")
+    assert len(fc["rows"]) == 13 and fc["lowest"]["closing_cash"] <= fc["opening_cash"]
+    r = client.post("/api/tools/ledger.entry_create", json={})
+    assert r.status_code == 200
+    assert "ledger.entry_create" not in [t["name"] for t in registry.manifest(agent=True)]
+
+
+def test_attribution_models_conserve_orders_and_tie_to_tags_and_platforms():
+    s, e = "2026-11-01", "2026-11-30"
+    n = db.one("SELECT COUNT(*) n FROM orders WHERE channel='shopify' AND date BETWEEN ? AND ?", (s, e))["n"]
+    for m in ("last_click", "first_click", "linear", "position", "time_decay", "clicks_views"):
+        a = call("measure.attribution", model=m, start=s, end=e, window_days=28)
+        credited = sum(r["orders"] or 0 for r in a["rows"])
+        assert abs(credited + a["coverage"]["unattributed_orders"] - n) < 0.6, m
+    lc = {r["key"]: r for r in call("measure.attribution", model="last_click", start=s, end=e, window_days=28)["rows"]}
+    for p in ("meta", "google", "tiktok"):
+        tagged = db.one("SELECT COUNT(*) n FROM orders WHERE source=? AND date BETWEEN ? AND ?", (p, s, e))["n"]
+        assert round(lc[p]["orders"]) >= tagged  # every tagged order, plus stripped-tag orders the pixel saw
+    plat = {r["key"]: r for r in call("measure.attribution", model="platform", start=s, end=e)["rows"]}
+    claimed = db.one("""SELECT SUM(d.purchases) n FROM ad_daily d JOIN ads a ON a.id=d.ad_id WHERE a.platform='meta'
+                        AND d.date BETWEEN ? AND ?""", (s, e))["n"]
+    assert plat["meta"]["orders"] == claimed
+    cmp_ = call("measure.attribution", compare=True, start=s, end=e)["comparison"]
+    assert {"platform", "linear", "last_click"} <= set(cmp_[0])
+    j = call("measure.journeys", start=s, end=e)
+    assert sum(x["orders"] for x in j["touches"]) == j["orders"] == n
+    one = call("measure.journeys", order_id=j["recent"][0]["order_id"])
+    assert one["touchpoints"][-1]["date"] == one["order"]["date"]
+
+
+def test_explorer_board_cohorts_survey_mix_alerts():
+    x = call("measure.metrics_explorer", x="meta_spend", y="net_sales")
+    assert -1 <= x["correlation"] <= 1 and len(x["series"]) == 60 and "not that one causes the other" in x["explanation"]
+    assert "Unknown metric" in call("measure.metrics_explorer", x="nope")["headline"]
+    b = call("measure.board")
+    assert [t["key"] for t in b["pinned"]][:2] == ["net_sales", "orders"]
+    assert call("measure.board_save", pins='["mer","orders"]')["ok"] and [t["key"] for t in call("measure.board")["pinned"]] == ["mer", "orders"]
+    tiles = {t["key"]: t for t in call("measure.board", start="2026-11-01", end="2026-11-30")["pinned"] + call("measure.board", start="2026-11-01", end="2026-11-30")["available"]}
+    o = call("finaloop.pnl", by="total", start="2026-11-01", end="2026-11-30")
+    assert abs(tiles["net_sales"]["value"] - o.get("total", o)["net_revenue"]) < 0.05
+    c = call("measure.cohorts")
+    assert sum(r["customers"] for r in c["rows"]) == db.one("SELECT COUNT(*) n FROM customers WHERE pre_period=0")["n"]
+    sv = call("measure.survey", start="2026-09-01", end="2026-11-30")
+    assert 25 < sv["response_rate_pct"] < 45 and sum(r["responses"] for r in sv["rows"]) == sv["responses"]
+    mx = call("measure.mix")
+    assert 0 < mx["r_squared"] <= 1 and all(r["estimated_sales"] >= 0 for r in mx["rows"])
+    if mx["shift"]:
+        assert mx["shift"]["limit_pct"] == db.kv_get("goals")["max_daily_budget_change_pct"]
+    assert call("measure.alert_save", metric="mer", op="above", threshold=0.1, window_days=7)["ok"]
+    assert any(r["fired"] and r["metric"] == "mer" and r["op"] == "above" for r in call("measure.alerts")["rules"])
+    assert call("measure.automation_save", report="cash_forecast", cadence="monthly")["ok"]
+    run = call("measure.automation_run", id=max(r["id"] for r in call("measure.automations")["rows"]))
+    assert "Cash" in run["headline"]
+    assert not call("toolkits.set", key="home", on=False)["ok"]
+    assert call("toolkits.set", key="production", on=False)["ok"]
+    assert not {r["key"]: r for r in call("toolkits.list")["rows"]}["production"]["on"]
+    call("toolkits.set", key="production", on=True)
+
+
 def test_import_path_round_trip_reset_and_bad_packet():
     """Runs last: it replaces the workspace. Export the demo as a packet, import it, and the store totals must survive."""
     from slay import importer
@@ -369,6 +457,8 @@ def test_import_path_round_trip_reset_and_bad_packet():
     for name, t in registry.TOOLS.items():  # every screen still answers on imported data
         if not t["writes"]:
             assert call(name)["headline"], name
+    assert call("measure.attribution")["unknown"] and call("measure.cohorts")["unknown"]  # no journeys in a packet
+    assert call("ledger.trial_balance")["balanced"]
     att = call("marketer.attribution")
     assert att["headline"].startswith("Unknown per platform") and att["rows"][0]["store_orders"] is None
     assert "attribution_basis" in call("motion.top_performing")

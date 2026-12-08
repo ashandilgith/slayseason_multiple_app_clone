@@ -146,20 +146,22 @@ export function Bars({ rows, label, value, fmtv = "num", color = "var(--accent)"
   );
 }
 
-export function Line({ data, x, series, height = 180 }) {
+/** independent: each series gets its own vertical scale (for two metrics in different units). */
+export function Line({ data, x, series, height = 180, independent = false }) {
   const [hover, setHover] = useState(null);
   if (!data?.length) return null;
   const W = 800, H = height, P = 28;
-  const all = data.flatMap((d) => series.map((s) => d[s.k] ?? 0));
-  const lo = Math.min(0, ...all), hi = Math.max(...all, 1e-9);
+  const range = (ks) => { const all = data.flatMap((d) => ks.map((k) => d[k] ?? 0)); return [Math.min(0, ...all), Math.max(...all, 1e-9)]; };
+  const scales = Object.fromEntries(series.map((s) => [s.k, independent ? range([s.k]) : range(series.map((t) => t.k))]));
   const X = (i) => P + (i * (W - 2 * P)) / Math.max(1, data.length - 1);
-  const Y = (v) => H - P - ((v - lo) * (H - 2 * P)) / (hi - lo);
+  const Ys = (k) => (v) => { const [lo, hi] = scales[k]; return H - P - ((v - lo) * (H - 2 * P)) / (hi - lo); };
+  const Y = Ys(series[0].k);
   return (
     <div className="line">
       <svg viewBox={`0 0 ${W} ${H}`} onMouseLeave={() => setHover(null)}
         onMouseMove={(e) => { const b = e.currentTarget.getBoundingClientRect(); setHover(Math.max(0, Math.min(data.length - 1, Math.round((((e.clientX - b.left) / b.width) * W - P) / ((W - 2 * P) / Math.max(1, data.length - 1)))))); }}>
         <line x1={P} x2={W - P} y1={Y(0)} y2={Y(0)} stroke="var(--line)" />
-        {series.map((s) => <polyline key={s.k} fill="none" stroke={s.color} strokeWidth="2.2" points={data.map((d, i) => `${X(i)},${Y(d[s.k] ?? 0)}`).join(" ")} />)}
+        {series.map((s) => <polyline key={s.k} fill="none" stroke={s.color} strokeWidth="2.2" points={data.map((d, i) => `${X(i)},${Ys(s.k)(d[s.k] ?? 0)}`).join(" ")} />)}
         {hover != null && <line x1={X(hover)} x2={X(hover)} y1={P / 2} y2={H - P} stroke="var(--muted)" strokeDasharray="3 3" />}
         <text x={P} y={H - 6} className="ax">{data[0][x]}</text>
         <text x={W - P} y={H - 6} textAnchor="end" className="ax">{data[data.length - 1][x]}</text>

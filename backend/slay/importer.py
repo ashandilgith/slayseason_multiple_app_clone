@@ -35,7 +35,7 @@ from . import db
 
 TABLES = ["products", "purchase_orders", "fifo_layers", "orders", "order_lines", "campaigns", "ads", "ad_daily", "email_daily",
           "bank_txn", "brands", "comp_ads", "boards", "swipes", "briefs", "gen_ads", "actions", "snapshots", "signal_events",
-          "pixel_shares", "agent_runs"]
+          "pixel_shares", "agent_runs", "customers", "order_customer", "touchpoints", "survey", "manual_journal"]
 KEEP_KV = ("signal_site_key",)
 COLORS = ["#E4572E", "#17BEBB", "#FFC914", "#76B041", "#6A4C93", "#F06595", "#3A86FF", "#FB8500"]
 MAX_BYTES = 40 * 1024 * 1024
@@ -99,6 +99,10 @@ def _pick(files, *patterns):
 
 
 def wipe():
+    from . import journeys, ledger_store
+    db.con().executescript(db.SCHEMA)
+    journeys.init()
+    ledger_store.init()
     c = db.con()
     for t in TABLES:
         c.execute(f"DELETE FROM {t}")
@@ -110,7 +114,6 @@ def wipe():
 def reset_demo():
     """Back to the invented Doodle Den store."""
     from . import seed
-    db.con().executescript(db.SCHEMA)
     wipe()
     seed.run()
     db.kv_set("attribution", "tagged")
@@ -126,7 +129,6 @@ def import_packet(source, name=None):
     if not orders_text or not products_text:
         raise PacketError("A packet needs at least shopify_orders_export.csv and shopify_products_export.csv. Found: " + (", ".join(sorted(files)) or "nothing"))
     warnings, used = [], [on, pn]
-    db.con().executescript(db.SCHEMA)
     wipe()
 
     # ---- products, stock, suppliers ------------------------------------------------------------------------------

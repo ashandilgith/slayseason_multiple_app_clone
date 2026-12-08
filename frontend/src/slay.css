@@ -28,3 +28,7 @@ h5 { font-size:13px; font-weight:500; color:var(--muted); margin:18px 0 8px; } .
 .pill.risk { background:color-mix(in srgb, var(--bad) 14%, transparent); color:var(--bad); } .pill.opportunity { background:color-mix(in srgb, var(--good) 16%, transparent); color:var(--good); } .pill.area { color:var(--muted); }
 .slay .tabs button.on { border-color:var(--accent); color:var(--accent); }
 @media (max-width:900px) { .slay nav { border-right:0; border-bottom:1px solid var(--line); } .ws, .group h6 { display:none; } .group { flex-direction:row; flex-wrap:wrap; margin:0; } }
+.kitpick { margin:2px 10px 6px; padding:7px 8px; border:1px solid var(--line); border-radius:8px; background:var(--card, #fff); color:var(--ink); font:inherit; font-weight:600; }
+.btnlink { display:inline-block; padding:6px 12px; border:1px solid var(--line); border-radius:8px; color:var(--ink); text-decoration:none; }
+.check { display:flex; justify-content:space-between; align-items:center; padding:4px 0; border-bottom:1px solid var(--line); }
+.note.good { border-color: var(--good, #2a9d8f); }

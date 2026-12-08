@@ -1,4 +1,37 @@
-# SlaySeason: multi-app clone (branch `slayseason-ui`)
+# SlaySeason: multi-app clone (branch `goal2/parity`)
+
+**Branch `goal2/parity`: Goal 2, feature parity with the original tools.** It is built on `slayseason-ui` and is
+kept separate from the research build behind www.slayseason.com. It adds what the originals had and this clone did
+not:
+
+- **Measurement toolkit (Triple Whale + Northbeam)**, `backend/slay/apps/measure.py`, `frontend/src/pages/Measure.jsx`:
+  - Summary board of pinned, re-orderable tiles.
+  - Multi-touch attribution with seven models: platform, last click, first click, linear, position-based, time decay,
+    and clicks + 1-day views. Works at channel, campaign or ad level, with new-customer ROAS and every model side by side.
+  - Customer journeys and paths.
+  - Metrics explorer: two metrics charted with the link explained in words, plus a scatter chart and delays.
+  - Cohorts and LTV, product analytics in ads, profit benchmarks against targets.
+  - Post-purchase survey against the first click.
+  - A marketing-mix estimate.
+  - KPI alert rules and scheduled reports.
+- **Ledger & books (Finaloop's double-entry core)**, `backend/slay/apps/ledger.py`, `frontend/src/pages/Ledger.jsx`:
+  - Chart of accounts, a general journal posted from the orders, stock and bank feed, and account drill-down.
+  - A trial balance that must balance; an income statement and balance sheet from the ledger.
+  - Manual entries and period close.
+  - A 13-week cash forecast and a QuickBooks/Xero-style journal export.
+- **Toolkits (Semrush's organisation)**, `backend/slay/apps/toolkits.py`: every screen belongs to a toolkit; a
+  switcher picks the toolkit and the menu shows its screens; the owner switches toolkits on or off.
+- **Invented journeys** for the demo store, `backend/slay/journeys.py`:
+  - A customer behind each order and the visits before it; the last visit always matches the order's own tag.
+  - Survey answers.
+  - Imported packets have none of this, and those tools say so.
+
+The original tools are inventoried in `docs/FEATURE_AUDIT.md` and the Goal 2 plan is in `docs/GOAL2_PLAN.md`.
+There are 30 backend tests. The Render service is pointed at this branch.
+
+---
+
+## Base: branch `slayseason-ui`
 
 **Two versions live in this repo.** `main` is the cloned app, organised by the five reference apps. This branch,
 `slayseason-ui`, is the same backend and tools behind a SlaySeason-style interface built for insights:

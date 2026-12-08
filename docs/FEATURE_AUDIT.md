@@ -33,10 +33,12 @@ missing), **Not built**.
 | Payout and bank reconciliation | Built | `finaloop.reconciliation` (Shopify payouts); Amazon settlements not reconciled |
 | Multi-channel sales (Shopify, Amazon) | Partial | Two channels modelled; no eBay, TikTok Shop, wholesale/EDI |
 | Bank feed with categorisation and review | Built | `finaloop.transactions`, `finaloop.categorise` with keyword suggestions |
-| Balance sheet, cash flow | Partial | Simplified; equity is a balancing figure, not a ledger |
-| Double-entry general ledger, chart of accounts, journal entries | Not built | Needed before this can replace bookkeeping |
+| Balance sheet, cash flow | Built | `ledger.statements` from the ledger (assets = liabilities + equity, checked); `finaloop.cash_flow` |
+| Double-entry general ledger, chart of accounts, journal entries | Built | `ledger.chart`, `ledger.journal`, `ledger.account`, `ledger.trial_balance`, manual entries `ledger.entry_create` |
+| Period close | Built | `ledger.close_period`, refused while the trial balance is off or suspense holds uncategorised lines |
+| Cash forecast | Built | `ledger.cash_forecast`, 13 weeks with stated assumptions |
 | Tax, sales tax, accountant service, history catch-up | Not built | Finaloop's service side; out of scope |
-| QuickBooks / Xero sync | Not built | |
+| QuickBooks / Xero sync | Partial | `ledger.export` gives the journal in their import layout; no live sync |
 | Beyond Finaloop | Built | Ad spend allocated to SKU and size by each ad's own sales mix |
 
 ## Foreplay (ad research) → Research
@@ -96,10 +98,52 @@ missing), **Not built**.
 | Share the pixel read-only, revoke | Built | `signal.share_create` |
 | Session recordings, consent-banner integration, server-side events | Not built | |
 
+## Triple Whale (measurement and AI) → Measurement toolkit
+
+| Feature | Status | Notes |
+|---|---|---|
+| Summary board: one view of store and channels, pinned and re-ordered tiles | Built | `measure.board`, `measure.board_save` |
+| First-party pixel | Partial | `signal.*`; the Shopify pixel is written, not installed on a real store |
+| Multi-touch attribution with switchable models | Built | `measure.attribution`: platform, last click, first click, linear, position-based, time decay; journeys invented for the demo store |
+| New-customer ROAS | Built | Column in `measure.attribution` |
+| Customer journeys | Built | `measure.journeys`, one order's path on click |
+| Cohorts and LTV | Built | `measure.cohorts` by first month or first channel (invented customer IDs) |
+| Product analytics | Built | `measure.product_analytics` |
+| Post-purchase survey | Built | `measure.survey` against the first click; answers invented |
+| AI chat on any screen (Moby) | Partial | Jarvis on every screen, simulated model; routes to the new tools |
+| KPI alerts (Lighthouse) and automations | Partial | `measure.alerts`, `measure.alert_save`, `measure.automations`, `measure.automation_run`; no scheduler or email in this build |
+| Creative cockpit | Built | = Motion rows above |
+| Incrementality, MMM | Partial | `marketer.incrementality`; `measure.mix` is a simple regression, not a full MMM |
+| Creative Studio, landing pages | Not built | Creation is out of scope for Goal 2 |
+
+## Northbeam (attribution) → Measurement toolkit
+
+| Feature | Status | Notes |
+|---|---|---|
+| Sales attribution: channels, campaigns and ads in one view | Built | `measure.attribution` at three levels |
+| Attribution models incl. Clicks + Views | Built | Clicks-only (linear), first touch, and clicks + 1-day views from the pixel's view events |
+| Clicks + Deterministic Views | Not built | Needs platform-side impression matching |
+| Metrics explorer: correlation between two metrics | Built | `measure.metrics_explorer`: chart, scatter, delay, plain-language explanation every time |
+| Product analytics in ads | Built | `measure.product_analytics` |
+| Creative analytics cards | Built | Motion screens |
+| Profit benchmarks against targets | Built | `measure.benchmarks`, owner overrides with `measure.benchmarks_save` |
+| MMM+ | Partial | `measure.mix`: daily regression with carry-over and a budget shift inside the owner's limit |
+
+## Semrush (organisation) → Toolkits
+
+| Feature | Status | Notes |
+|---|---|---|
+| Purpose-built toolkits, each with its own focused menu | Built | Home, Measurement, Marketing, Creative, Research, Production, Finance, Data & pixel |
+| Switch toolkits on and off | Built | `toolkits.list`, `toolkits.set` (owner); switched-off toolkits leave the switcher |
+| Paid per toolkit | Not built | No billing in this build |
+
 ## Sources
 
 - Motion: https://motionapp.com/llm-info · https://motionapp.com/faq · https://help.motionapp.com/en/collections/6190101-motion-features
 - Finaloop: https://apps.shopify.com/finaloop · https://www.g2.com/products/finaloop
 - Foreplay: https://help.foreplay.co/articles/9877831-wtf-is-foreplay · https://www.foreplay.co
 - Cuttable: https://intercom.help/cuttable/en/articles/12301921-what-is-cuttable · https://martechedge.com/news/cuttable-expands-ai-advertising-platform-to-connect-ad-creation-with-performance-data
+- Triple Whale: https://www.triplewhale.com/pricing · https://www.triplewhale.com/whats-new · https://kb.triplewhale.com/en/collections/4048868-dashboard-guides
+- Northbeam: https://docs.northbeam.io/docs/attribution-models · https://www.northbeam.io/creative-analytics · https://northbeam.io/mmm-plus
+- Semrush: https://www.semrush.com/news/402397-semrush-introduces-toolkits-a-smarter-ai-powered-all-in-one-platform-for-marketers/
 - Marketer: https://www.marketer.com/ai-agent · https://www.marketer.com/features/suggestions · https://www.marketer.com/solutions/enterprise

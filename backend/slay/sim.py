@@ -71,14 +71,25 @@ PHRASES = [
     (r"tracking|\butm\b|untagged|pixel (broke|broken|down|issue)|tag(s|ging)? (broke|broken|missing)|under.?report|stopped (reporting|tracking)|missing (orders|conversions)", {"marketer.tracking_check": 16, "marketer.attribution": 8}),
     (r"incremental|would have (bought|purchased|happened|converted) anyway|cannibal|holdout|lift test|truly (driving|adding)|really (driving|adding)", {"marketer.incrementality": 18}),
     (r"retarget|remarket", {"marketer.incrementality": 6, "marketer.campaigns": 4}),
+    (r"attribution model|multi.?touch|first.?(click|touch)|last.?click|linear|time.?decay|position.?based|view.?through|clicks? (and|\+) views?|new.?customer roas|nc.?roas", {"measure.attribution": 20}),
+    (r"journey|path to (purchase|buy)|touch.?points?|how many (touches|visits)|before (they|customers) (buy|bought)|days to (convert|purchase)", {"measure.journeys": 20}),
+    (r"lifetime value|\bltv\b|\bclv\b|cohort|repeat rate|come back|churn|best customers", {"measure.cohorts": 22}),
+    (r"correlat|relationship between|move together|halo|does .* drive|linked to", {"measure.metrics_explorer": 20}),
+    (r"survey|how did (they|customers|people) (hear|find)|word of mouth|hdyhau", {"measure.survey": 22}),
+    (r"\bmmm\b|marketing mix|media mix|mix model|budget mix|optimal (budget|mix|split)|split (the|my|our) budget", {"measure.mix": 22}),
+    (r"benchmark|(on|above|below|off) target|hitting (the|our) target|target (roas|cpa)", {"measure.benchmarks": 18}),
+    (r"ledger|journal|trial balance|balance sheet|chart of accounts|the books|double.?entry|accountant", {"ledger.statements": 18, "ledger.trial_balance": 8}),
+    (r"cash forecast|forecast (cash|our cash|my cash)|run out of (cash|money)|cash (next|over the next)|13.?week", {"ledger.cash_forecast": 24}),
+    (r"\balerts?\b|notify|kpi watch", {"measure.alerts": 16}),
+    (r"product analytics|products? .* (in|from) ads|which products? .* ads", {"measure.product_analytics": 16}),
 ]
 # Questions about measurement, not performance: never follow them with budget advice.
 MEASUREMENT = r"tracking|\butm\b|untagged|attribut|over.?claim|accurate|incremental|holdout|would have .* anyway|pixel|under.?report|incomplete|missing data"
 PRODUCTION = r"brand|generate|\bbatch|publish|storyboard|learnings|production|on.?brand|banned|must say|never say|draft (ads?|copy)|brief"
 # Things an owner may ask that this data cannot answer. Better a plain "can't" than the nearest tool.
 UNSUPPORTED = [
-    (r"lifetime value|\bltv\b|\bclv\b|cohort|best customers|top customers|churn", "Orders here carry no customer identity, so lifetime value, cohorts and individual customers cannot be worked out. New against returning orders is available."),
-    (r"forecast|predict|projection|next (month|quarter|year)|will (revenue|sales|we)|going to (make|sell)", "There is no forecasting here; every figure is a past period. Trends between two past periods are available."),
+    (r"(names?|emails?|who) (of|are) (our|my|the) (best|top) customers|top customers by name", "Customers are numbered, not named, so individual customers cannot be listed. Cohorts and lifetime value by first month or channel are available."),
+    (r"(revenue|sales) forecast|forecast (revenue|sales|demand)|predict|projection|next (month|quarter|year).{0,12}(revenue|sales)|will (revenue|sales) |going to (make|sell)", "There is no sales forecasting here; every sales figure is a past period. Trends between two past periods and a 13-week cash forecast are available."),
     (r"\bnps\b|reviews?\b|sentiment|customer (feedback|satisfaction)|support tickets", "No review, survey or support data is connected."),
     (r"competitor.*(revenue|sales|spend|budget|roas)|how much (is|are) .* (competitor|they) (spend|mak)", "The ad library shows which competitor ads run and for how long, not what competitors spend or earn."),
     (r"\btax\b|\bvat\b|payroll detail|salary|salaries", "Tax and payroll detail are not modelled; the P&L holds payroll only as one bank category."),
@@ -94,13 +105,14 @@ DIMS = {"hook": "hook", "hooks": "hook", "format": "format", "formats": "format"
 METRICS = {"roas": "store_roas", "contribution": "contribution", "profit": "contribution", "profitable": "contribution", "cpa": "cpa",
            "ctr": "ctr", "spend": "spend", "hook rate": "hook_rate", "hold rate": "hold_rate", "purchases": "purchases", "money": "contribution"}
 LABELS = ("platform_label", "name", "group", "key", "title", "ad", "sku", "value", "brand", "page", "step", "where", "source", "channel", "campaign",
-          "sales_date", "element", "description", "headline", "text", "check", "type")
-NUMS = ("why", "impact", "action", "contribution", "store_roas", "roas", "spend", "net_revenue", "contribution_margin_pct", "units", "days_of_cover", "status",
+          "sales_date", "element", "description", "headline", "text", "check", "type", "cohort", "answer", "week", "rule", "path", "number")
+NUMS = ("customers", "ltv_30d", "ltv_90d", "repeat_30d_pct", "responses", "pct", "closing_cash", "net", "value", "fired", "orders", "revenue",
+        "estimated_return_per_dollar", "balance", "debit", "credit", "why", "impact", "action", "contribution", "store_roas", "roas", "spend", "net_revenue", "contribution_margin_pct", "units", "days_of_cover", "status",
         "change_pct", "over_claim_pct", "store_orders", "claimed_purchases", "hit_rate", "drop_pct", "spend_last_7d", "verdict",
         "vs_account_pct", "gap", "field_share", "our_spend_share", "share", "clicks", "visits", "atc_rate", "purchase_rate",
         "sessions", "of_previous_pct", "days_running", "active_ads", "launched_14d", "expected", "difference", "amount",
         "impact_14d", "metric", "likely_driver", "on_hand", "cpa", "ctr", "hook_rate")
-MONEY = {"impact", "contribution", "spend", "net_revenue", "spend_last_7d", "expected", "difference", "amount", "impact_14d", "cpa", "revenue",
+MONEY = {"ltv_30d", "ltv_60d", "ltv_90d", "ltv_first_order", "closing_cash", "net", "debit", "credit", "balance", "impact", "contribution", "spend", "net_revenue", "spend_last_7d", "expected", "difference", "amount", "impact_14d", "cpa", "revenue",
          "store_revenue", "inventory_value"}
 PCT = {"contribution_margin_pct", "change_pct", "over_claim_pct", "hit_rate", "drop_pct", "vs_account_pct", "field_share",
        "our_spend_share", "share", "atc_rate", "purchase_rate", "of_previous_pct", "ctr", "hook_rate", "spend_share"}

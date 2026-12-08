@@ -433,3 +433,5 @@ def run():
     db.kv_set("store", {"name": "Doodle Den", "domain": "doodle-den.example", "currency": "USD", "invented": True})
     db.kv_set("opening", {"cash": 96000, "loan": 62000, "date": START.isoformat()})
     db.kv_set("today", TODAY.isoformat())
+    from . import journeys
+    journeys.build()

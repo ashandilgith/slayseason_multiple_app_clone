@@ -100,7 +100,12 @@ def kv_set(key, value):
 
 
 def init():
+    from . import journeys, ledger_store
     con().executescript(SCHEMA)
+    journeys.init()
+    ledger_store.init()
     if kv_get("today") is None:
         from . import seed
         seed.run()
+    elif (kv_get("workspace") or {}).get("source") != "import" and not one("SELECT 1 x FROM touchpoints LIMIT 1"):
+        journeys.build()  # a demo database made before journeys existed
