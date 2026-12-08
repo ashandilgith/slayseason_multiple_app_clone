@@ -30,7 +30,7 @@ missing), **Not built**.
 | Real-time P&L with ecommerce breakdown | Built | `finaloop.pnl`, by month and by channel |
 | Inventory and COGS, FIFO unit tracking | Built | FIFO layers per PO; `finaloop.inventory`, `finaloop.sku_margins` |
 | Founder financial dashboard | Built | `finaloop.dashboard` |
-| Payout and bank reconciliation | Built | `finaloop.reconciliation` (Shopify payouts); Amazon settlements not reconciled |
+| Payout and bank reconciliation | Built | `finaloop.reconciliation` (Shopify payouts), `finaloop.amazon_reconciliation` (each settlement against the orders it covers) |
 | Multi-channel sales (Shopify, Amazon) | Partial | Two channels modelled; no eBay, TikTok Shop, wholesale/EDI |
 | Bank feed with categorisation and review | Built | `finaloop.transactions`, `finaloop.categorise` with keyword suggestions |
 | Balance sheet, cash flow | Built | `ledger.statements` from the ledger (assets = liabilities + equity, checked); `finaloop.cash_flow` |
@@ -83,6 +83,7 @@ missing), **Not built**.
 | Launch and manage campaigns, automatic budget allocation | Not built | Deliberately read-only on platforms |
 | AI agent you can talk to | Partial | The one agent on a simulated model; untested on a live model |
 | Weekly recap | Built | `marketer.weekly_recap` |
+| Decisions across marketing, finance and product | Built | `decisions.inbox`: up to five ranked decisions with evidence, confidence and options, or a justified hold; `decisions.decide` (owner) records do/hold/dismiss and queues budget items for approval |
 | Ad creative generation (their Ember), financing | Not built here | Creative covered by Production |
 | Slack, Snapchat, Microsoft, LinkedIn connectors | Not built | |
 
@@ -103,6 +104,7 @@ missing), **Not built**.
 | Feature | Status | Notes |
 |---|---|---|
 | Summary board: one view of store and channels, pinned and re-ordered tiles | Built | `measure.board`, `measure.board_save` |
+| Custom dashboards (several named boards) | Built | Create, switch and delete boards; three start boards (Main, Paid media, Storefront) |
 | First-party pixel | Partial | `signal.*`; the Shopify pixel is written, not installed on a real store |
 | Multi-touch attribution with switchable models | Built | `measure.attribution`: platform, last click, first click, linear, position-based, time decay; journeys invented for the demo store |
 | New-customer ROAS | Built | Column in `measure.attribution` |
@@ -110,7 +112,7 @@ missing), **Not built**.
 | Cohorts and LTV | Built | `measure.cohorts` by first month or first channel (invented customer IDs) |
 | Product analytics | Built | `measure.product_analytics` |
 | Post-purchase survey | Built | `measure.survey` against the first click; answers invented |
-| AI chat on any screen (Moby) | Partial | Jarvis on every screen, simulated model; routes to the new tools |
+| AI chat on any screen (Moby) | Partial | Jarvis on every screen with questions suited to that toolkit; simulated model; routes to the new tools |
 | KPI alerts (Lighthouse) and automations | Partial | `measure.alerts`, `measure.alert_save`, `measure.automations`, `measure.automation_run`; no scheduler or email in this build |
 | Creative cockpit | Built | = Motion rows above |
 | Incrementality, MMM | Partial | `marketer.incrementality`; `measure.mix` is a simple regression, not a full MMM |

@@ -240,6 +240,30 @@ def reconciliation(start=None, end=None):
                         + ("; ".join(f"{r['sales_date']} {r['status']} ({money(r['expected'])} expected)" for r in issues) or "no gaps")}
 
 
+@tool("finaloop.amazon_reconciliation", "Amazon settlement reconciliation: each settlement that reached the bank against "
+      "the Amazon orders it covers (net of Amazon's fees and refunds), with the difference and what is still unsettled.")
+def amazon_reconciliation():
+    sets = db.q("SELECT * FROM bank_txn WHERE source_ref LIKE 'amazon:%' ORDER BY date")
+    if not sets:
+        msg = "No Amazon settlements in the bank feed, so Amazon sales cannot be reconciled."
+        return {"rows": [], "issues": [], "unsettled": None, "unknown": msg, "headline": msg}
+    net = lambda a, b: db.one("""SELECT COALESCE(SUM(gross-discount+shipping_charged-refund-fees),0) v FROM orders
+                                 WHERE channel='amazon' AND date > ? AND date <= ?""", (a, b))["v"]
+    rows, prev = [], (date.fromisoformat(sets[0]["date"]) - timedelta(days=14)).isoformat()
+    for s_ in sets:
+        exp = round(net(prev, s_["date"]), 2)
+        diff = round(s_["amount"] - exp, 2)
+        rows.append({"settled": s_["date"], "covers_from": (date.fromisoformat(prev) + timedelta(days=1)).isoformat(), "covers_to": s_["date"],
+                     "expected": exp, "received": s_["amount"], "difference": diff, "status": "matched" if abs(diff) <= 1 else "short" if diff < 0 else "over"})
+        prev = s_["date"]
+    unsettled = round(net(prev, today().isoformat()), 2)
+    issues = [r for r in rows if r["status"] != "matched"]
+    return {"rows": rows, "issues": issues, "unsettled": unsettled, "unsettled_since": prev,
+            "headline": f"{len(rows) - len(issues)} of {len(rows)} Amazon settlements match the orders they cover; "
+                        f"{money(unsettled)} of Amazon sales since {prev} not settled yet"
+                        + (f"; {len(issues)} off: " + "; ".join(f"{r['settled']} {money(r['difference'])}" for r in issues) if issues else "")}
+
+
 @tool("finaloop.transactions", "Bank and card feed with categories. needs_review=true returns only uncategorised "
       "lines, each with a suggested category from the description.",
       {"needs_review": {"type": "boolean"}, "category": {"type": "string"}, "limit": {"type": "integer"}})

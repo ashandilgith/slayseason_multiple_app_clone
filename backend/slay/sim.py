@@ -81,6 +81,8 @@ PHRASES = [
     (r"ledger|journal|trial balance|balance sheet|chart of accounts|the books|double.?entry|accountant", {"ledger.statements": 18, "ledger.trial_balance": 8}),
     (r"cash forecast|forecast (cash|our cash|my cash)|run out of (cash|money)|cash (next|over the next)|13.?week", {"ledger.cash_forecast": 24}),
     (r"\balerts?\b|notify|kpi watch", {"measure.alerts": 16}),
+    (r"decisions?\b|what should (i|we) (do|decide|focus)|priorit|to.?do list|inbox", {"decisions.inbox": 20}),
+    (r"amazon (settlement|payout)|settlements?", {"finaloop.amazon_reconciliation": 20}),
     (r"product analytics|products? .* (in|from) ads|which products? .* ads", {"measure.product_analytics": 16}),
 ]
 # Questions about measurement, not performance: never follow them with budget advice.
@@ -104,7 +106,7 @@ DIMS = {"hook": "hook", "hooks": "hook", "format": "format", "formats": "format"
         "agency": "creator", "platform": "platform", "platforms": "platform", "landing": "landing_page"}
 METRICS = {"roas": "store_roas", "contribution": "contribution", "profit": "contribution", "profitable": "contribution", "cpa": "cpa",
            "ctr": "ctr", "spend": "spend", "hook rate": "hook_rate", "hold rate": "hold_rate", "purchases": "purchases", "money": "contribution"}
-LABELS = ("platform_label", "name", "group", "key", "title", "ad", "sku", "value", "brand", "page", "step", "where", "source", "channel", "campaign",
+LABELS = ("platform_label", "settled", "name", "group", "key", "title", "ad", "sku", "value", "brand", "page", "step", "where", "source", "channel", "campaign",
           "sales_date", "element", "description", "headline", "text", "check", "type", "cohort", "answer", "week", "rule", "path", "number")
 NUMS = ("customers", "ltv_30d", "ltv_90d", "repeat_30d_pct", "responses", "pct", "closing_cash", "net", "value", "fired", "orders", "revenue",
         "estimated_return_per_dollar", "balance", "debit", "credit", "why", "impact", "action", "contribution", "store_roas", "roas", "spend", "net_revenue", "contribution_margin_pct", "units", "days_of_cover", "status",

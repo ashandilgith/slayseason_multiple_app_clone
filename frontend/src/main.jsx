@@ -14,6 +14,7 @@ import Share from "./pages/Share.jsx";
 import { Daily, Feed, Overview, Sources } from "./pages/Insights.jsx";
 import { MEASURE_TABS } from "./pages/Measure.jsx";
 import Ledger from "./pages/Ledger.jsx";
+import Decisions, { AmazonSettlements } from "./pages/Decisions.jsx";
 import { Btn, tool, useTool } from "./ui.jsx";
 
 function Creatives() {
@@ -47,7 +48,7 @@ function Toolkits({ refresh }) {
 
 // Toolkits (Semrush-style): every screen belongs to one toolkit; the switcher picks the toolkit, the menu shows its screens.
 const NAV = [
-  ["home", "Home", [["overview", "Business overview", Overview], ["daily", "Daily performance", Daily], ["reviews", "Reviews & decisions", Reviews],
+  ["home", "Home", [["overview", "Business overview", Overview], ["decisions", "Decision inbox", Decisions], ["daily", "Daily performance", Daily], ["reviews", "Reviews & decisions", Reviews],
     ["intelligence", "Business intelligence", Intelligence]]],
   ["measurement", "Measurement", Object.entries(MEASURE_TABS).map(([label, C], i) => [`measure-${i}`, label, C])],
   ["marketing", "Marketing", [["paid-media", "Paid media", () => <Marketer only={["Overview", "Attribution", "Campaigns", "Anomalies", "Suggestions"]} />],
@@ -56,9 +57,19 @@ const NAV = [
   ["research", "Research", [["competitors", "Competitors & swipe file", Foreplay]]],
   ["production", "Production", [["clone-cuttable", "Production", Cuttable]]],
   ["finance", "Finance", [["finance", "Finance", () => <Finaloop only={["P&L", "Dashboard", "Balance and cash", "Reconciliation", "Bank feed"]} />],
-    ["ledger", "Ledger & books", Ledger], ["products", "Products & stock", () => <Finaloop only={["Products", "Inventory"]} />], ["clone-finaloop", "All finance screens", Finaloop]]],
+    ["ledger", "Ledger & books", Ledger], ["amazon", "Amazon settlements", AmazonSettlements], ["products", "Products & stock", () => <Finaloop only={["Products", "Inventory"]} />], ["clone-finaloop", "All finance screens", Finaloop]]],
   ["data", "Data & pixel", [["data", "Data & sources", Data], ["clone-pixel", "Pixel and heat maps", Signal], ["toolkits", "Toolkits", Toolkits]]],
 ];
+const JARVIS_ASK = {
+  home: ["What decisions should I make this week?", "What changed this week?"],
+  measurement: ["What does a linear attribution model say about Meta?", "Is Meta spend correlated with sales?", "What is our customer lifetime value by cohort?"],
+  marketing: ["Where should I invest more?", "Is Meta tracking broken?", "Which campaigns are below target?"],
+  creative: ["What static images work?", "Which ads are fatiguing?", "What should we make next?"],
+  research: ["What are competitors launching?", "What hooks are competitors running longest?"],
+  production: ["Which briefs are in production?"],
+  finance: ["Does the trial balance balance?", "Will we run out of cash in the next 13 weeks?", "Which product is working?"],
+  data: ["Is the pixel working?", "Which pages lose visitors?"],
+};
 const FLAT = NAV.flatMap(([key, group, items]) => items.map((i) => [...i, group, key]));
 const PERIODS = [[7, "Last 7 days"], [14, "Last 14 days"], [30, "Last 30 days"], [60, "Last 60 days"], [90, "Last 90 days"]];
 
@@ -110,7 +121,7 @@ function App() {
           <h1>{cur[1]}</h1>
           {meta ? <Page go={go} refresh={loadKits} /> : <div className="note">Loading…</div>}
         </main>
-        {jarvis && <Drawer title="Jarvis" onClose={() => setJarvis(false)}><Agent compact /></Drawer>}
+        {jarvis && <Drawer title={`Jarvis · ${cur[1]}`} onClose={() => setJarvis(false)}><Agent compact suggest={JARVIS_ASK[cur[4]]} /></Drawer>}
       </div>
     </Ctx.Provider>
   );

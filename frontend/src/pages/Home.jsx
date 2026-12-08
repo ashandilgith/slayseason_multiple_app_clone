@@ -49,7 +49,7 @@ function StandIn({ onDone }) {
   );
 }
 
-export function Agent({ compact }) {
+export function Agent({ compact, suggest }) {
   const [q, setQ] = useState("");
   const [runs, setRuns] = useState([]);
   const [busy, setBusy] = useState(false);
@@ -72,7 +72,7 @@ export function Agent({ compact }) {
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ask anything about the business" aria-label="Question" />
           <Btn kind="primary" disabled={busy || !q.trim()} onClick={() => ask(q)}>{busy ? "Working…" : "Ask"}</Btn>
         </form>
-        <div className="tags">{ASK.map((a) => <button key={a} className="chip" onClick={() => ask(a)}>{a}</button>)}</div>
+        <div className="tags">{[...(suggest || []), ...ASK.filter((a) => !(suggest || []).includes(a)).slice(0, suggest ? 3 : 99)].map((a) => <button key={a} className="chip" onClick={() => ask(a)}>{a}</button>)}</div>
       </Card>
       {!compact && <StandIn onDone={(r) => setRuns((old) => [r, ...old])} />}
       {runs.map((r, i) => (

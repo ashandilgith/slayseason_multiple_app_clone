@@ -7,9 +7,11 @@ const Unknown = ({ d }) => (d.unknown ? <div className="note">{d.unknown}</div> 
 
 /** Summary board (Triple Whale): pinned tiles, edit to choose and order them. */
 function Board() {
-  const q = useTool("measure.board");
+  const [name, setName] = useState("Main");
+  const q = useTool("measure.board", { board: name });
   const [edit, setEdit] = useState(false);
   const [pins, setPins] = useState(null);
+  const [newName, setNewName] = useState("");
   return (
     <Loader q={q}>{(d) => {
       const cur = pins || d.pinned.map((t) => t.key);
@@ -17,11 +19,15 @@ function Board() {
       return (
         <>
           <div className="filters">
-            <Headline>{d.headline}</Headline>
-            {!edit ? <Btn onClick={() => { setPins(d.pinned.map((t) => t.key)); setEdit(true); }}>Edit board</Btn> : (
-              <><Btn kind="primary" onClick={async () => { await tool("measure.board_save", { pins: JSON.stringify(cur) }); setEdit(false); setPins(null); q.reload(); }}>Save board</Btn>
+            <Select label="Board" value={d.board} onChange={(v) => { setName(v); setEdit(false); setPins(null); }} options={d.boards} />
+            {!edit ? <><Btn onClick={() => { setPins(d.pinned.map((t) => t.key)); setEdit(true); }}>Edit board</Btn>
+              <label className="select"><span>New board</span><input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="e.g. Founder" /></label>
+              <Btn disabled={!newName.trim()} onClick={async () => { await tool("measure.board_save", { board: newName.trim(), pins: JSON.stringify(d.pinned.map((t) => t.key)) }); setName(newName.trim()); setNewName(""); q.reload(); }}>Create</Btn>
+              {d.boards.length > 1 && <Btn onClick={async () => { await tool("measure.board_save", { board: d.board, delete: true }); setName("Main"); q.reload(); }}>Delete this board</Btn>}</> : (
+              <><Btn kind="primary" onClick={async () => { await tool("measure.board_save", { board: d.board, pins: JSON.stringify(cur) }); setEdit(false); setPins(null); q.reload(); }}>Save board</Btn>
                 <Btn onClick={() => { setEdit(false); setPins(null); }}>Cancel</Btn></>)}
           </div>
+          <Headline>{d.headline}</Headline>
           {edit ? (
             <Card title="Tiles on the board (tick to pin, arrows to reorder)">
               {all.map((t) => {

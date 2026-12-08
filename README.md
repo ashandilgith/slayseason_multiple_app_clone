@@ -19,6 +19,9 @@ not:
   - A trial balance that must balance; an income statement and balance sheet from the ledger.
   - Manual entries and period close.
   - A 13-week cash forecast and a QuickBooks/Xero-style journal export.
+- **Decision inbox** (`backend/slay/apps/decisions.py`, Home toolkit): the few decisions worth making now across
+  marketing, finance and product, or a justified hold; do / hold / dismiss, with budget items sent to approvals.
+- **Amazon settlement reconciliation**, named **custom boards**, and **Jarvis suggestions** that match the screen.
 - **Toolkits (Semrush's organisation)**, `backend/slay/apps/toolkits.py`: every screen belongs to a toolkit; a
   switcher picks the toolkit and the menu shows its screens; the owner switches toolkits on or off.
 - **Invented journeys** for the demo store, `backend/slay/journeys.py`:
@@ -27,7 +30,7 @@ not:
   - Imported packets have none of this, and those tools say so.
 
 The original tools are inventoried in `docs/FEATURE_AUDIT.md` and the Goal 2 plan is in `docs/GOAL2_PLAN.md`.
-There are 30 backend tests. The Render service is pointed at this branch.
+There are 31 backend tests. The Render service is pointed at this branch.
 
 ---
 

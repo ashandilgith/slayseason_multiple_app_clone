@@ -417,6 +417,10 @@ def test_explorer_board_cohorts_survey_mix_alerts():
     b = call("measure.board")
     assert [t["key"] for t in b["pinned"]][:2] == ["net_sales", "orders"]
     assert call("measure.board_save", pins='["mer","orders"]')["ok"] and [t["key"] for t in call("measure.board")["pinned"]] == ["mer", "orders"]
+    assert call("measure.board_save", board="Founder", pins='["contribution","net_sales"]')["ok"]
+    fb = call("measure.board", board="Founder")
+    assert fb["board"] == "Founder" and "Founder" in fb["boards"] and [t["key"] for t in fb["pinned"]] == ["contribution", "net_sales"]
+    assert call("measure.board_save", board="Founder", delete=True)["ok"] and "Founder" not in call("measure.board")["boards"]
     tiles = {t["key"]: t for t in call("measure.board", start="2026-11-01", end="2026-11-30")["pinned"] + call("measure.board", start="2026-11-01", end="2026-11-30")["available"]}
     o = call("finaloop.pnl", by="total", start="2026-11-01", end="2026-11-30")
     assert abs(tiles["net_sales"]["value"] - o.get("total", o)["net_revenue"]) < 0.05
@@ -437,6 +441,28 @@ def test_explorer_board_cohorts_survey_mix_alerts():
     assert call("toolkits.set", key="production", on=False)["ok"]
     assert not {r["key"]: r for r in call("toolkits.list")["rows"]}["production"]["on"]
     call("toolkits.set", key="production", on=True)
+
+
+def test_decision_inbox_ranks_across_areas_and_queues_only_on_do():
+    ib = call("decisions.inbox")
+    assert ib["decide"] and len(ib["decide"]) <= 5 and ib["hold"] is None
+    imp = [c["impact"] or 0 for c in ib["decide"]]
+    assert imp == sorted(imp, reverse=True) and min(imp) >= 150
+    assert {c["area"] for c in ib["decide"] + ib["watch"]} >= {"marketing", "finance", "product"}
+    assert all(c["why"] and c["options"] and c["source"] in registry.TOOLS for c in ib["decide"] + ib["watch"])
+    before = db.one("SELECT COUNT(*) n FROM actions")["n"]
+    first = ib["decide"][0]
+    assert call("decisions.decide", id=first["id"], decision="hold", note="after the sale")["ok"]
+    assert first["id"] not in [c["id"] for c in call("decisions.inbox")["decide"]]
+    assert db.one("SELECT COUNT(*) n FROM actions")["n"] == before  # holding queues nothing
+    mk = next((c for c in ib["decide"] + ib["watch"] if c["kind"] in ("pause_ad", "scale_budget")), None)
+    if mk:
+        assert call("decisions.decide", id=mk["id"], decision="do")["queued"]
+        assert db.one("SELECT COUNT(*) n FROM actions WHERE title=? AND status='pending'", (mk["title"],))["n"] == 1
+    assert call("decisions.decide", id=first["id"], decision="reopen")["ok"]
+    assert "decisions.decide" not in [t["name"] for t in registry.manifest(agent=True)]
+    am = call("finaloop.amazon_reconciliation")
+    assert am["rows"] and not am["issues"] and am["unsettled"] > 0
 
 
 def test_import_path_round_trip_reset_and_bad_packet():

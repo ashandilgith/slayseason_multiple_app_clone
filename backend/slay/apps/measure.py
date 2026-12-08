@@ -86,13 +86,26 @@ def _series(key, days):
 # ---------------------------------------------------------------------------------------------------------------------
 # Summary board (Triple Whale)
 # ---------------------------------------------------------------------------------------------------------------------
-@tool("measure.board", "Summary board: the pinned metric tiles for the period, each with its value, the previous "
-      "period, the change and a daily series; plus every other metric that can be pinned.", dates=True)
-def board(start=None, end=None):
+def _boards():
+    b = db.kv_get("boards")
+    if not b:
+        b = {"Main": db.kv_get("board_pins") or DEFAULT_PINS,
+             "Paid media": ["ad_spend", "meta_spend", "google_spend", "tiktok_spend", "platform_roas", "mer", "ncpa"],
+             "Storefront": ["sessions", "add_to_carts", "conversion_rate", "orders", "aov"]}
+    return b
+
+
+@tool("measure.board", "Summary board: the pinned metric tiles of one named board for the period, each with its value, "
+      "the previous period, the change and a daily series; plus every other metric that can be pinned and the list of "
+      "boards.", {"board": {"type": "string", "description": "Board name; default Main"}}, dates=True)
+def board(board="Main", start=None, end=None):
+    name = board
     s, e = window(start, end)
     ps, pe = prev_window(s, e)
     cur, prev = _daily(s, e), _daily(ps, pe)
-    pins = db.kv_get("board_pins") or DEFAULT_PINS
+    boards = _boards()
+    name = name if name in boards else next(iter(boards))
+    pins = boards[name]
     tiles = []
     for k in CAT:
         v, p = _value(k, list(cur.values())), _value(k, list(prev.values()))
@@ -100,20 +113,31 @@ def board(start=None, end=None):
                                "series": [x["value"] for x in _series(k, cur)], "pinned": k in pins})
     pinned = sorted([t for t in tiles if t["pinned"]], key=lambda t: pins.index(t["key"]))
     lead = pinned[0] if pinned else tiles[0]
-    return {"window": [s, e], "previous_window": [ps, pe], "pinned": pinned, "available": [t for t in tiles if not t["pinned"]],
+    return {"window": [s, e], "previous_window": [ps, pe], "board": name, "boards": list(boards), "pinned": pinned,
+            "available": [t for t in tiles if not t["pinned"]],
             "headline": f"{lead['label']} {money(lead['value']) if lead['kind'] == 'money' else lead['value']}"
                         + (f" ({lead['change_pct']:+}% vs previous)" if lead["change_pct"] is not None else "")}
 
 
-@tool("measure.board_save", "Choose which tiles the summary board shows and in what order. 'pins' is a JSON list of "
-      "metric keys.", {"pins": {"type": "string"}}, writes=True)
-def board_save(pins="[]"):
+@tool("measure.board_save", "Create or change a named board: which tiles it shows and in what order ('pins' is a JSON "
+      "list of metric keys). delete=true removes the board (the last board cannot be removed).",
+      {"board": {"type": "string"}, "pins": {"type": "string"}, "delete": {"type": "boolean"}}, writes=True)
+def board_save(board="Main", pins="[]", delete=False):
+    boards = _boards()
+    name = (board or "Main").strip()[:40]
+    if delete:
+        if name not in boards or len(boards) == 1:
+            return {"ok": False, "headline": "That board cannot be removed"}
+        boards.pop(name)
+        db.kv_set("boards", boards)
+        return {"ok": True, "boards": list(boards), "headline": f"Board '{name}' removed"}
     p = json.loads(pins) if isinstance(pins, str) else pins
     p = [k for k in p if k in CAT]
     if not p:
         return {"ok": False, "headline": "Pick at least one metric: " + ", ".join(CAT)}
-    db.kv_set("board_pins", p)
-    return {"ok": True, "pins": p, "headline": f"Board shows {len(p)} tiles"}
+    boards[name] = p
+    db.kv_set("boards", boards)
+    return {"ok": True, "name": name, "pins": p, "boards": list(boards), "headline": f"Board '{name}' shows {len(p)} tiles"}
 
 
 # ---------------------------------------------------------------------------------------------------------------------
