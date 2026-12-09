@@ -19,8 +19,12 @@ CREATE TABLE IF NOT EXISTS touchpoints(order_id INT, seq INT, date TEXT, channel
   ad_name TEXT, kind TEXT);
 CREATE INDEX IF NOT EXISTS tp_o ON touchpoints(order_id);
 CREATE TABLE IF NOT EXISTS survey(order_id INTEGER PRIMARY KEY, answer TEXT);
+CREATE TABLE IF NOT EXISTS ad_sku(ad_id INTEGER PRIMARY KEY, sku TEXT, basis TEXT);
+CREATE TABLE IF NOT EXISTS stock_snapshots(sku TEXT PRIMARY KEY, as_of TEXT, units INT);
+CREATE TABLE IF NOT EXISTS report_gaps(ad_id INT, date TEXT, platform TEXT, reason TEXT);
+CREATE INDEX IF NOT EXISTS rg_i ON report_gaps(ad_id, date);
 """
-TABLES = ["customers", "order_customer", "touchpoints", "survey"]
+TABLES = ["customers", "order_customer", "touchpoints", "survey", "ad_sku", "stock_snapshots", "report_gaps"]
 
 SURVEY = {"meta": "Facebook or Instagram", "tiktok": "TikTok", "google": "Google search", "email": "Email from you",
           "organic": "Google search", "amazon": "Amazon", "direct": "Friend or family"}
@@ -117,3 +121,45 @@ def build():
             survey.append((o["id"], ans))
     db.many("INSERT INTO touchpoints VALUES(?,?,?,?,?,?,?,?)", tps)
     db.many("INSERT INTO survey VALUES(?,?)", survey)
+    evidence_fixtures()
+
+
+def evidence_fixtures():
+    """Invented evidence for the V1 rules (demo store only):
+    - each ad's advertised SKU, taken from the SKU its own tagged orders bought most;
+    - a dated stock reading per SKU (one advertised SKU's reading is stale on purpose);
+    - days a platform did not report purchases: Google's last two days (conversion lag) and three October days for
+      one Meta campaign (an outage). Their purchase counts are blank, not zero, so CPA and ROAS are withheld."""
+    from datetime import date as _d, timedelta as _t
+    t = _d.fromisoformat(db.kv_get("today"))
+    for x in ("ad_sku", "stock_snapshots", "report_gaps"):
+        db.x(f"DELETE FROM {x}")
+    rows = db.q("""SELECT a.id, l.sku, SUM(l.revenue) rev FROM ads a JOIN orders o ON o.utm_content=a.name
+                   JOIN order_lines l ON l.order_id=o.id GROUP BY a.id, l.sku ORDER BY a.id, rev DESC""")
+    seen = set()
+    for r in rows:
+        if r["id"] not in seen:
+            seen.add(r["id"])
+            db.x("INSERT INTO ad_sku VALUES(?,?,?)", (r["id"], r["sku"], "the SKU its own tagged orders bought most"))
+    stock = {r["sku"]: r["u"] for r in db.q("SELECT sku, SUM(remaining) u FROM fifo_layers GROUP BY sku")}
+    # the best-selling advertised SKU of the strongest active Meta ad gets a stale reading, so its increase is held
+    best = db.one("""SELECT s.sku FROM ads a JOIN ad_sku s ON s.ad_id=a.id JOIN ad_daily d ON d.ad_id=a.id
+                     WHERE a.platform='meta' AND a.status='active' AND d.date>=? GROUP BY a.id
+                     ORDER BY SUM(d.revenue)/SUM(d.spend) DESC LIMIT 1""", ((t - _t(13)).isoformat(),))
+    stale = best["sku"] if best else None
+    for p in db.q("SELECT sku FROM products"):
+        db.x("INSERT INTO stock_snapshots VALUES(?,?,?)", (p["sku"], (t - _t(9 if p["sku"] == stale else 0)).isoformat(), stock.get(p["sku"], 0)))
+    gaps = []
+    for a in db.q("SELECT id FROM ads WHERE platform='google'"):
+        for k in (0, 1):
+            gaps.append((a["id"], (t - _t(k)).isoformat(), "google", "conversion lag: not yet reported"))
+    camp = db.one("""SELECT a.campaign_id c FROM ads a JOIN ad_daily d ON d.ad_id=a.id WHERE a.platform='meta'
+                     GROUP BY 1 ORDER BY SUM(d.spend) DESC LIMIT 1""")
+    if camp:
+        for a in db.q("SELECT id FROM ads WHERE campaign_id=?", (camp["c"],)):
+            for dd in ("2026-10-14", "2026-10-15", "2026-10-16"):
+                gaps.append((a["id"], dd, "meta", "export missing: platform reported nothing for this day"))
+    gaps = [g for g in gaps if db.one("SELECT 1 x FROM ad_daily WHERE ad_id=? AND date=?", g[:2])]
+    db.many("INSERT INTO report_gaps VALUES(?,?,?,?)", gaps)
+    for g in gaps:  # an unreported day carries no purchase figure at all
+        db.x("UPDATE ad_daily SET purchases=0, revenue=0 WHERE ad_id=? AND date=?", g[:2])

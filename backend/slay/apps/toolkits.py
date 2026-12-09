@@ -8,6 +8,7 @@ from .. import db
 from ..registry import tool
 
 TOOLKITS = [
+    {"key": "v1", "name": "V1 · Leo's five screens", "for": "Paid Media, Creative Performance, Products, Competitors, Business Intelligence (Leo, 9 Dec)"},
     {"key": "home", "name": "Home", "for": "The business at a glance", "always_on": True},
     {"key": "measurement", "name": "Measurement", "for": "Summary board, attribution, journeys, cohorts, mix model (Triple Whale, Northbeam)"},
     {"key": "marketing", "name": "Marketing", "for": "Paid media, campaigns, suggestions, approvals, recap (Marketer)"},

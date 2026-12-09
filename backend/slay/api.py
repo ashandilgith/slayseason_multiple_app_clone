@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Res
 from fastapi.staticfiles import StaticFiles
 
 from . import agent, db, importer, registry
-from .apps import cuttable, decisions, finaloop, foreplay, insights, ledger, marketer, measure, motion, signal, toolkits  # noqa: F401  (registers the tools)
+from .apps import cuttable, decisions, finaloop, foreplay, insights, ledger, marketer, measure, motion, paid, signal, toolkits  # noqa: F401  (registers the tools)
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 DIST = os.path.join(ROOT, "frontend", "dist")

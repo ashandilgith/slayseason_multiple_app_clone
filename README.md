@@ -1,4 +1,23 @@
-# SlaySeason: multi-app clone (branch `goal2/parity`)
+# SlaySeason: multi-app clone (branch `goal2/v1-evidence`)
+
+**Branch `goal2/v1-evidence`** (off `goal2/parity`): the fictional reference follows Leo's 9 Dec V1 decision and the
+evidence rules agreed with the research build:
+- a **V1 toolkit** with Leo's five screens: Paid Media, Creative Performance, Products, Competitors, Business
+  Intelligence;
+- **Paid Media** by month (`backend/slay/apps/paid.py`): Shopify sales beside Meta, Google and TikTok's own reported
+  purchases and value, never added together; store channel credit under a named model; coverage marked, with CPA and
+  ROAS withheld when a spend day has no purchase report; any campaign traced day by day;
+- **spend increases** need the advertised SKU's own link, a fresh dated stock reading, saleable stock and dated
+  contribution (`marketer.sku_evidence`). Another SKU never clears the hold, and anything missing is named;
+- **Business Intelligence inbox**: up to three decisions per month. It only reads, and is bound to the month and a
+  data revision. Saved decisions keep the evidence they were made on; other months and corrected data are labelled.
+
+Paused for V1, as Leo decided: the finance month-close and Creative Studio production traces. 34 tests.
+
+---
+
+## Branch `goal2/parity`
+
 
 **Branch `goal2/parity`: Goal 2, feature parity with the original tools.** It is built on `slayseason-ui` and is
 kept separate from the research build behind www.slayseason.com. It adds what the originals had and this clone did

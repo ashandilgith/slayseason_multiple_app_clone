@@ -161,7 +161,12 @@ export function Line({ data, x, series, height = 180, independent = false }) {
       <svg viewBox={`0 0 ${W} ${H}`} onMouseLeave={() => setHover(null)}
         onMouseMove={(e) => { const b = e.currentTarget.getBoundingClientRect(); setHover(Math.max(0, Math.min(data.length - 1, Math.round((((e.clientX - b.left) / b.width) * W - P) / ((W - 2 * P) / Math.max(1, data.length - 1)))))); }}>
         <line x1={P} x2={W - P} y1={Y(0)} y2={Y(0)} stroke="var(--line)" />
-        {series.map((s) => <polyline key={s.k} fill="none" stroke={s.color} strokeWidth="2.2" points={data.map((d, i) => `${X(i)},${Ys(s.k)(d[s.k] ?? 0)}`).join(" ")} />)}
+        {series.map((s) => {
+          // a missing value (null) breaks the line instead of drawing a false zero
+          const segs = [[]];
+          data.forEach((d, i) => { if (d[s.k] == null) { if (segs[segs.length - 1].length) segs.push([]); } else segs[segs.length - 1].push(`${X(i)},${Ys(s.k)(d[s.k])}`); });
+          return segs.filter((g) => g.length).map((g, j) => <polyline key={`${s.k}${j}`} fill="none" stroke={s.color} strokeWidth="2.2" points={g.join(" ")} />);
+        })}
         {hover != null && <line x1={X(hover)} x2={X(hover)} y1={P / 2} y2={H - P} stroke="var(--muted)" strokeDasharray="3 3" />}
         <text x={P} y={H - 6} className="ax">{data[0][x]}</text>
         <text x={W - P} y={H - 6} textAnchor="end" className="ax">{data[data.length - 1][x]}</text>

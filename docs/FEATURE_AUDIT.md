@@ -139,6 +139,21 @@ missing), **Not built**.
 | Switch toolkits on and off | Built | `toolkits.list`, `toolkits.set` (owner); switched-off toolkits leave the switcher |
 | Paid per toolkit | Not built | No billing in this build |
 
+## Leo's V1 (9 Dec) and the shared evidence rules
+
+| Rule or screen | Status | Notes |
+|---|---|---|
+| Five-screen V1 navigation | Built | V1 toolkit: Paid Media, Creative Performance, Products, Competitors, Business Intelligence |
+| Store sales beside each platform's own claims, never summed | Built | `paid.monthly` |
+| Store channel credit under a named model | Built | `paid.monthly` model = last_click, first_click, linear, position, time_decay, clicks_views |
+| Missing coverage marked; unreported is not zero; CPA/ROAS withheld | Built | `report_gaps` fixtures (Google 2-day lag, a 3-day Meta outage); `paid.campaigns`, `paid.campaign_trace` |
+| Pick any campaign and trace its daily results | Built | `paid.campaign_trace` |
+| Spend increase needs the advertised SKU's own fresh stock and dated contribution | Built | `marketer.sku_evidence`; stale/missing/zero/short/unlinked each named |
+| Decision inbox: read-only, month-scoped, bound to data revision, up to three | Built | `decisions.inbox(month)`, `decisions.data_revision` |
+| Saved decisions keep their evidence through corrections | Built | evidence snapshot on `decisions.decide`; history labelled by month and revision |
+| Month close (payout to deposit to closed P&L) | Paused | Finance is paused for V1; ledger close exists |
+| Approved asset version to delivered ad to outcome | Paused | Creative Studio production is paused for V1 |
+
 ## Sources
 
 - Motion: https://motionapp.com/llm-info · https://motionapp.com/faq · https://help.motionapp.com/en/collections/6190101-motion-features

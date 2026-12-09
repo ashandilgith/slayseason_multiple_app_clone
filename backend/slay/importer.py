@@ -35,7 +35,7 @@ from . import db
 
 TABLES = ["products", "purchase_orders", "fifo_layers", "orders", "order_lines", "campaigns", "ads", "ad_daily", "email_daily",
           "bank_txn", "brands", "comp_ads", "boards", "swipes", "briefs", "gen_ads", "actions", "snapshots", "signal_events",
-          "pixel_shares", "agent_runs", "customers", "order_customer", "touchpoints", "survey", "manual_journal"]
+          "pixel_shares", "agent_runs", "customers", "order_customer", "touchpoints", "survey", "manual_journal", "ad_sku", "stock_snapshots", "report_gaps"]
 KEEP_KV = ("signal_site_key",)
 COLORS = ["#E4572E", "#17BEBB", "#FFC914", "#76B041", "#6A4C93", "#F06595", "#3A86FF", "#FB8500"]
 MAX_BYTES = 40 * 1024 * 1024

@@ -15,6 +15,7 @@ import { Daily, Feed, Overview, Sources } from "./pages/Insights.jsx";
 import { MEASURE_TABS } from "./pages/Measure.jsx";
 import Ledger from "./pages/Ledger.jsx";
 import Decisions, { AmazonSettlements } from "./pages/Decisions.jsx";
+import PaidMedia from "./pages/PaidMedia.jsx";
 import { Btn, tool, useTool } from "./ui.jsx";
 
 function Creatives() {
@@ -48,10 +49,12 @@ function Toolkits({ refresh }) {
 
 // Toolkits (Semrush-style): every screen belongs to one toolkit; the switcher picks the toolkit, the menu shows its screens.
 const NAV = [
+  ["v1", "V1 · Leo's five screens", [["v1-paid", "Paid Media", PaidMedia], ["v1-creative", "Creative Performance", Motion],
+    ["v1-products", "Products", MEASURE_TABS["Product analytics"]], ["v1-competitors", "Competitors", Foreplay], ["v1-bi", "Business Intelligence", Decisions]]],
   ["home", "Home", [["overview", "Business overview", Overview], ["decisions", "Decision inbox", Decisions], ["daily", "Daily performance", Daily], ["reviews", "Reviews & decisions", Reviews],
     ["intelligence", "Business intelligence", Intelligence]]],
   ["measurement", "Measurement", Object.entries(MEASURE_TABS).map(([label, C], i) => [`measure-${i}`, label, C])],
-  ["marketing", "Marketing", [["paid-media", "Paid media", () => <Marketer only={["Overview", "Attribution", "Campaigns", "Anomalies", "Suggestions"]} />],
+  ["marketing", "Marketing", [["paid-v1", "Paid media by month", PaidMedia], ["paid-media", "Paid media", () => <Marketer only={["Overview", "Attribution", "Campaigns", "Anomalies", "Suggestions"]} />],
     ["clone-marketer", "All marketing screens", Marketer]]],
   ["creative", "Creative", [["creatives", "Creatives", Creatives], ["clone-motion", "Creative analytics (all)", Motion]]],
   ["research", "Research", [["competitors", "Competitors & swipe file", Foreplay]]],
@@ -61,6 +64,7 @@ const NAV = [
   ["data", "Data & pixel", [["data", "Data & sources", Data], ["clone-pixel", "Pixel and heat maps", Signal], ["toolkits", "Toolkits", Toolkits]]],
 ];
 const JARVIS_ASK = {
+  v1: ["What decisions should I make this month?", "Is Meta tracking broken?", "Which product is working?"],
   home: ["What decisions should I make this week?", "What changed this week?"],
   measurement: ["What does a linear attribution model say about Meta?", "Is Meta spend correlated with sales?", "What is our customer lifetime value by cohort?"],
   marketing: ["Where should I invest more?", "Is Meta tracking broken?", "Which campaigns are below target?"],

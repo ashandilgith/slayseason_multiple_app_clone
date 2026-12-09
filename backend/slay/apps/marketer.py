@@ -6,7 +6,7 @@ saw; campaign tree; anomaly watch; budget suggestions that wait for the owner; a
 Suggestions are prepared, never applied: this code has no write access to any ad platform.
 """
 import json
-from datetime import timedelta
+from datetime import date, timedelta
 
 from .. import db, metrics
 from ..registry import tool, window, prev_window, div, pct, money, today
@@ -191,6 +191,51 @@ def spend_holds():
     return holds
 
 
+def sku_evidence(ad_id, s, e):
+    """The advertised SKU's own evidence for a spend increase: the ad-to-SKU link, a fresh dated stock reading with
+    saleable units and cover beyond the next delivery, and a dated contribution for the same dates. Another SKU's
+    evidence never counts. Anything missing is named."""
+    from . import finaloop
+    out = {"sku": None, "missing": None, "summary": None}
+    has = db.one("SELECT name FROM sqlite_master WHERE name='ad_sku'")
+    link = db.one("SELECT * FROM ad_sku WHERE ad_id=?", (ad_id,)) if has else None
+    if not link:
+        out["missing"] = "no ad-to-SKU link for this ad, so its own stock and margin cannot be checked (needed: which SKU it advertises)"
+        return out
+    sku = out["sku"] = link["sku"]
+    snap = db.one("SELECT * FROM stock_snapshots WHERE sku=?", (sku,))
+    t = today()
+    if not snap:
+        out["missing"] = f"no dated stock reading for {sku} (needed: a stock count for {sku})"
+        return out
+    age = (t - date.fromisoformat(snap["as_of"])).days
+    if age > 2:
+        out["missing"] = f"the stock reading for {sku} is {age} days old ({snap['as_of']}); needed: a reading from the last 2 days"
+        return out
+    if (snap["units"] or 0) <= 0:
+        out["missing"] = f"{sku} has no saleable stock"
+        return out
+    inv = next((r for r in finaloop._inventory() if r["sku"] == sku), None)
+    if inv and inv["status"] in ("reorder now", "stockout before next delivery"):
+        out["missing"] = f"{sku} is short ({inv['status']}, {inv['days_of_cover']} days of cover)"
+        return out
+    m = finaloop.sku_margins(key=sku, start=s, end=e)
+    if not m["rows"]:
+        out["missing"] = f"no dated sales or costs for {sku} between {s} and {e} (needed: its contribution for the same dates)"
+        return out
+    r = m["rows"][0]
+    if r["cogs"] <= 0:
+        out["missing"] = f"no dated cost for {sku} in {s} to {e} (needed: its unit cost for those dates)"
+        return out
+    if r["contribution"] <= 0:
+        out["missing"] = f"{sku} lost {money(-r['contribution'])} after ads in {s} to {e}"
+        return out
+    out["summary"] = (f"stock {snap['units']} units counted {snap['as_of']}, {inv['days_of_cover'] if inv else '?'} days of cover; "
+                      f"contribution {money(r['contribution'])} ({r['contribution_margin_pct']}%) {s} to {e}")
+    out["stock_as_of"], out["units"], out["contribution"] = snap["as_of"], snap["units"], r["contribution"]
+    return out
+
+
 @tool("marketer.suggestions", "Budget and creative suggestions inside the owner's rules (break-even ROAS, maximum "
       "daily budget change): scale ads that beat break-even on store ROAS with positive contribution, cut ads that "
       "lose money after product costs, refresh fatigued ads. queue=true adds them to the approvals queue. Nothing "
@@ -215,15 +260,18 @@ def suggestions(queue=False):
         daily = a["spend"] / 14
         if (a["store_roas"] or 0) >= g["breakeven_roas"] * 1.2 and a["contribution"] > 0:
             raise_by = round(min(daily * step / 100, cap - added), 2)
-            why_not = (holds[0] if holds else f"stock is short on {', '.join(short[a['family']])}" if a["family"] in short
+            ev = sku_evidence(a["id"], s, e)
+            why_not = (holds[0] if holds else ev["missing"] if ev["missing"]
                        else "the owner's weekly limit is already used by the increases above" if raise_by <= 0.5 else None)
             if why_not:
-                held.append({"ad_id": a["id"], "name": a["name"], "store_roas": a["store_roas"], "contribution": a["contribution"], "held_because": why_not})
+                held.append({"ad_id": a["id"], "name": a["name"], "store_roas": a["store_roas"], "contribution": a["contribution"],
+                             "held_because": why_not, "sku": ev["sku"], "evidence": ev})
                 continue
             added += raise_by
             out.append({"kind": "scale_budget", "ad_id": a["id"], "title": f"Raise daily budget by {money(raise_by)} ({pct(raise_by, daily)}%) on {a['name']}",
                         "why": f"Store ROAS {a['store_roas']} vs break-even {g['breakeven_roas']}; contribution "
-                               f"{money(a['contribution'])} in 14 days", "from_daily": round(daily, 2),
+                               f"{money(a['contribution'])} in 14 days; advertised SKU {ev['sku']}: {ev['summary']}", "sku_evidence": ev,
+                        "from_daily": round(daily, 2),
                         "to_daily": round(daily + raise_by, 2), "impact_14d": round(a["contribution"] * raise_by / daily, 2) if daily else None})
         elif a["contribution"] < -150:
             out.append({"kind": "pause_ad", "ad_id": a["id"], "title": f"Pause {a['name']}",
@@ -238,8 +286,9 @@ def suggestions(queue=False):
         out.append({"kind": "refresh_creative", "ad_id": f["id"], "title": f"Replace fatigued ad {f['name']}",
                     "why": f"CTR fell {f['drop_pct']}% since launch ({f['ctr_first_14d']}% to {f['ctr_last_7d']}%)",
                     "from_daily": None, "to_daily": None, "impact_14d": None})
-    out.sort(key=lambda r: -(r["impact_14d"] or 0))
+    out.sort(key=lambda r: (r["kind"] != "scale_budget", -(r["impact_14d"] or 0)))  # increases that passed every check stay visible
     out = out[:12]
+    added = sum(r["to_daily"] - r["from_daily"] for r in out if r["kind"] == "scale_budget")
     if queue:
         open_titles = {r["title"] for r in db.q("SELECT title FROM actions WHERE status='pending'")}
         for r in out:

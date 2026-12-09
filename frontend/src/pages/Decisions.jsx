@@ -1,22 +1,24 @@
 import { useState } from "react";
-import { Btn, Card, Headline, Loader, Table, Tag, f, tool, useTool } from "../ui.jsx";
+import { Btn, Card, Headline, Loader, Select, Table, Tag, f, tool, useTool } from "../ui.jsx";
 
 const CONF = { high: "good", medium: "warn", low: "bad" };
 const AREA_GO = { marketing: "paid-media", finance: "finance", product: "products" };
 
 /** Decision inbox (Marketer context and decisions): a few ranked decisions or a justified hold. */
 export default function Decisions({ go }) {
-  const q = useTool("decisions.inbox", { show_decided: true });
+  const [month, setMonth] = useState("");
+  const q = useTool("decisions.inbox", { month: month || null, show_decided: true });
   const [msg, setMsg] = useState(null);
-  const act = async (id, decision) => { setMsg(await tool("decisions.decide", { id, decision })); q.reload(); };
+  const act = async (id, decision) => { setMsg(await tool("decisions.decide", { id, decision, month: month || null })); q.reload(); };
   return (
     <Loader q={q}>{(d) => {
       const open = d.decide;
-      const decided = [...d.decide, ...d.watch].filter((c) => c.status !== "open");
       const watch = d.watch.filter((c) => c.status === "open");
       return (<>
+        <div className="filters"><Select label="Month" value={d.month} onChange={setMonth} options={d.months} />
+          <span className="muted">Read-only view · bound to {d.binding.month}, data revision <code>{d.binding.data_revision}</code></span></div>
         <Headline>{d.headline}</Headline>
-        <p className="muted">Ranked by money at stake over the last 14 days, across marketing, finance and product. Doing a budget or pause item adds it to the approvals queue; nothing is applied to any platform, bank or supplier.</p>
+        <p className="muted">Up to three decisions for {d.month}, ranked by money at stake across marketing, finance and product. Budgets, stock and alerts are live, so they appear only in the current month. Doing a budget or pause item adds it to the approvals queue; nothing is applied to any platform, bank or supplier.</p>
         {msg && <div className={`note ${msg.ok ? "good" : "bad"}`}>{msg.headline}</div>}
         {d.hold && <Card title={d.hold.title}><p className="copy">{d.hold.why}</p><p className="muted">{d.hold.revisit}</p></Card>}
         <div className="insights">
@@ -37,9 +39,10 @@ export default function Decisions({ go }) {
         {watch.length > 0 && <Card title="Watch (below the bar, or holds already justified)">
           <Table cols={[{ k: "area", f: "label" }, { k: "title", f: "label" }, { k: "impact", label: "At stake", f: "money" }, { k: "confidence", f: "label" }, { k: "why", f: "label" }]} rows={watch} />
         </Card>}
-        {decided.length > 0 && <Card title="Decided">
-          <Table cols={[{ k: "title", f: "label" }, { k: "status", f: (v) => <Tag tone={v === "accepted" ? "good" : "warn"}>{v}</Tag> },
-            { k: "id", label: "", f: (v) => <button className="ghost" onClick={(e) => { e.stopPropagation(); act(v, "reopen"); }}>Reopen</button> }]} rows={decided} />
+        {d.history.length > 0 && <Card title="Decided (with the evidence as it was when decided)">
+          <Table cols={[{ k: "title", f: "label" }, { k: "status", f: (v) => <Tag tone={v === "accepted" ? "good" : "warn"}>{v}</Tag> }, { k: "label", label: "Month and data", f: "label" },
+            { k: "evidence_when_decided", label: "Evidence when decided", f: (v) => (v ? `${v.why}${v.impact != null ? ` (${f.money(v.impact)})` : ""}` : "") },
+            { k: "id", label: "", f: (v, r) => (r.current_month ? <button className="ghost" onClick={(e) => { e.stopPropagation(); act(v, "reopen"); }}>Reopen</button> : null) }]} rows={d.history} />
         </Card>}
       </>);
     }}</Loader>

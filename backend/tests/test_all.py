@@ -1,4 +1,5 @@
 """Runs on the invented store only. Every read tool must answer; key numbers must tie out across apps."""
+import json
 import os
 import tempfile
 
@@ -465,6 +466,73 @@ def test_decision_inbox_ranks_across_areas_and_queues_only_on_do():
     assert am["rows"] and not am["issues"] and am["unsettled"] > 0
 
 
+def test_spend_increase_needs_the_advertised_skus_own_fresh_evidence():
+    from slay.apps import marketer
+    today_ = db.kv_get("today")
+    sug = call("marketer.suggestions")
+    scaled = [r for r in sug["rows"] if r["kind"] == "scale_budget"]
+    assert scaled and all(r["sku_evidence"]["stock_as_of"] >= "2026-11-28" and r["sku_evidence"]["contribution"] > 0 for r in scaled)
+    stale = [h for h in sug["held"] if "days old" in h["held_because"]]
+    assert stale, "the invented stale reading should hold at least one increase"
+    sku = stale[0]["sku"]
+    # a fresh reading for a different SKU never clears it
+    other = db.one("SELECT sku FROM products WHERE sku<>? LIMIT 1", (sku,))["sku"]
+    db.x("UPDATE stock_snapshots SET as_of=? WHERE sku=?", (today_, other))
+    assert "days old" in marketer.sku_evidence(stale[0]["ad_id"], "2026-11-17", "2026-11-30")["missing"]
+    # missing link, missing reading, zero stock: each named
+    db.x("DELETE FROM ad_sku WHERE ad_id=?", (stale[0]["ad_id"],))
+    assert "no ad-to-SKU link" in marketer.sku_evidence(stale[0]["ad_id"], "2026-11-17", "2026-11-30")["missing"]
+    ok = scaled[0]
+    db.x("UPDATE stock_snapshots SET units=0 WHERE sku=?", (ok["sku_evidence"]["sku"],))
+    assert "no saleable stock" in marketer.sku_evidence(ok["ad_id"], "2026-11-17", "2026-11-30")["missing"]
+    db.x("DELETE FROM stock_snapshots WHERE sku=?", (ok["sku_evidence"]["sku"],))
+    assert "no dated stock reading" in marketer.sku_evidence(ok["ad_id"], "2026-11-17", "2026-11-30")["missing"]
+
+
+def test_paid_media_v1_keeps_claims_apart_and_withholds_on_unreported_days():
+    oct_ = call("paid.monthly", month="2026-10")
+    nov = call("paid.monthly", month="2026-11")
+    shop = db.one("SELECT SUM(gross-discount-refund+shipping_charged) v FROM orders WHERE channel='shopify' AND date LIKE '2026-11%'")["v"]
+    assert abs(nov["store"]["shopify_net_sales"] - shop) < 0.05  # store sales are the store's own, never the platforms'
+    p = {x["platform"]: x for x in nov["platforms"]}
+    assert not p["google"]["complete"] and p["google"]["cpa"] is None and p["google"]["roas"] is None and p["google"]["days_not_reported"] == 2
+    assert p["meta"]["complete"] and p["meta"]["cpa"] is not None
+    assert {x["platform"]: x for x in oct_["platforms"]}["meta"]["days_not_reported"] == 3
+    assert abs(nov["platform_claims"]["sum_of_reported_value"] - sum(x["reported_value"] for x in nov["platforms"])) < 0.05
+    assert nov["credit"]["model"] == "last_click" and nov["credit"]["rows"]
+    lin = call("paid.monthly", month="2026-11", model="linear")
+    assert lin["credit"]["model"] == "linear" and abs(sum(r["orders"] for r in lin["credit"]["rows"]) + lin["credit"]["coverage"]["unattributed_orders"] - nov["store"]["shopify_orders"]) < 0.6
+    camp = [c for c in call("paid.campaigns", month="2026-10")["rows"] if not c["complete"]][0]
+    tr = call("paid.campaign_trace", campaign_id=camp["id"], month="2026-10")
+    gap = [r for r in tr["rows"] if r["status"] == "not reported"]
+    assert [r["date"] for r in gap] == ["2026-10-14", "2026-10-15", "2026-10-16"]
+    assert all(r["reported_purchases"] is None and r["cpa"] is None and r["spend"] > 0 for r in gap)
+    assert tr["totals"]["cpa"] is None and "withheld" in tr["headline"]
+
+
+def test_inbox_reads_only_is_month_bound_and_keeps_evidence_after_a_correction():
+    def snapshot():
+        return (json.dumps(db.kv_get("decision_state")), db.one("SELECT COUNT(*) n FROM actions")["n"],
+                db.one("SELECT COUNT(*) n FROM kv")["n"])
+    before = snapshot()
+    a, b = call("decisions.inbox", month="2026-11"), call("decisions.inbox", month="2026-11")
+    assert snapshot() == before and a["read_only"] and [c["id"] for c in a["decide"]] == [c["id"] for c in b["decide"]]
+    assert len(a["decide"]) <= 3 and all(c["binding"]["month"] == "2026-11" for c in a["decide"] + a["watch"])
+    oct_ = call("decisions.inbox", month="2026-10")
+    assert all(not c["title"].startswith("Reorder") for c in oct_["decide"] + oct_["watch"])  # live stock is not October's
+    sep = call("decisions.inbox", month="2026-09")
+    assert sep["hold"] and not sep["decide"]
+    item = oct_["decide"][0]
+    assert call("decisions.decide", id=item["id"], decision="hold", month="2026-10")["ok"]
+    rev = oct_["binding"]["data_revision"]
+    db.x("UPDATE ad_daily SET purchases=purchases+1 WHERE rowid=(SELECT MIN(rowid) FROM ad_daily)")  # a corrected import
+    nov = call("decisions.inbox", month="2026-11")
+    h = next(x for x in nov["history"] if x["id"] == item["id"])
+    assert nov["binding"]["data_revision"] != rev
+    assert h["month"] == "2026-10" and "from 2026-10" in h["label"] and "data corrected since" in h["label"]
+    assert h["evidence_when_decided"]["why"] == item["why"] and h["evidence_when_decided"]["impact"] == item["impact"]
+
+
 def test_import_path_round_trip_reset_and_bad_packet():
     """Runs last: it replaces the workspace. Export the demo as a packet, import it, and the store totals must survive."""
     from slay import importer
@@ -484,6 +552,10 @@ def test_import_path_round_trip_reset_and_bad_packet():
         if not t["writes"]:
             assert call(name)["headline"], name
     assert call("measure.attribution")["unknown"] and call("measure.cohorts")["unknown"]  # no journeys in a packet
+    pm = call("paid.monthly")
+    assert pm["store"]["shopify_net_sales"] > 0 and "UTM" in pm["credit"]["model_name"]
+    assert all("ad-to-SKU" in h["held_because"] or "hold" in h["held_because"].lower() or h["held_because"] for h in call("marketer.suggestions")["held"])
+    assert not [r for r in call("marketer.suggestions")["rows"] if r["kind"] == "scale_budget"]  # no SKU evidence in a packet, so no increase
     assert call("ledger.trial_balance")["balanced"]
     att = call("marketer.attribution")
     assert att["headline"].startswith("Unknown per platform") and att["rows"][0]["store_orders"] is None
